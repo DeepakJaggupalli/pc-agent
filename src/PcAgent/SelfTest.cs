@@ -118,9 +118,12 @@ public static class SelfTest
     }
     static async Task UserTypes(string s) { Native.TypeText(s, false, default); await Task.Delay(250); }
 
+    /// <summary>What was shown on the screen during the lesson.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentBag<string> Shown = [];
+
     static async Task<List<Step>> Lesson(Func<Task> job)
     {
-        using var r = new Recorder();
+        using var r = new Recorder(); Shown.Clear(); r.Learned += (_, s) => Shown.Add(s);
         await Task.Delay(300);
         await job();
         await Task.Delay(300);
@@ -164,7 +167,7 @@ public static class SelfTest
             Is(r.Done == 4, "all four should be marked done");
         });
 
-        await Test("learn", "a program that tells late where the cursor is", async () =>
+        foreach (var tab in new[] { false, true }) await Test("learn", "a program that tells late where the cursor is" + (tab ? ", with Tab" : ""), async () =>
         {
             // Such as Chrome on a slow PC: for a moment it still names the box before.
             FlaUI.Core.AutomationElements.AutomationElement? told = null, real = null; long moved = 0; var one = new object();
@@ -180,22 +183,70 @@ public static class SelfTest
             };
             try
             {
-                foreach (var tab in new[] { false, true })
+                await Open("form", "Order form");
+                var steps = await Lesson(async () =>
                 {
-                    await Open("form", "Order form");
-                    var steps = await Lesson(async () =>
-                    {
-                        async Task Next(string box) { if (tab) { Native.Press("Tab"); await Task.Delay(150); } else await UserClick("Order form", box, ControlType.Edit); }
-                        await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
-                        await Next("Amount"); await UserTypes("1500"); if (tab) await Task.Delay(700);
-                        await Next("PIN"); await UserTypes("hunter77");
-                        await UserClick("Order form", "Save entry", ControlType.Button);
-                    });
-                    Same("Asha Rao in Full name, 1500 in Amount, " + (tab ? "" : "PIN, ") + "AskMe, Save entry", string.Join(", ", steps.Where(s => s.Kind != StepKind.Key).Select(s => s.Kind == StepKind.Type ? $"{s.Text} in {s.Target?.Name}" : s.Kind == StepKind.Click ? s.Target!.Name : s.Kind.ToString())));
-                    Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
-                }
+                    async Task Next(string box) { if (tab) { Native.Press("Tab"); await Task.Delay(150); } else await UserClick("Order form", box, ControlType.Edit); }
+                    await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
+                    await Next("Amount"); await UserTypes("1500"); if (tab) await Task.Delay(700);
+                    await Next("PIN"); await UserTypes("hunter77");
+                    await UserClick("Order form", "Save entry", ControlType.Button);
+                });
+                Same("Asha Rao in Full name, 1500 in Amount, " + (tab ? "" : "PIN, ") + "AskMe, Save entry", string.Join(", ", steps.Where(s => s.Kind != StepKind.Key).Select(s => s.Kind == StepKind.Type ? $"{s.Text} in {s.Target?.Name}" : s.Kind == StepKind.Click ? s.Target!.Name : s.Kind.ToString())));
+                Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
             }
             finally { Recorder.Focus = Ui.Focused; }
+        });
+
+        await Test("learn", "the box before was a password, and the program never tells that the cursor has moved", async () =>
+        {
+            await Open("form", "Order form"); var h = await Window("Order form");
+            var pin = Ui.Scan(Ui.FromHandle(h)!, ControlType.Edit).First(b => b.Name == "PIN").El; Recorder.Focus = () => pin;
+            try
+            {
+                var steps = await Lesson(async () =>
+                {
+                    await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
+                    await UserClick("Order form", "PIN", ControlType.Edit); await UserTypes("hunter77");
+                    await UserClick("Order form", "Save entry", ControlType.Button);
+                });
+                Same("Type,Click,AskMe,Click", string.Join(",", steps.Select(s => s.Kind))); Same("Asha Rao in Full name", $"{steps[0].Text} in {steps[0].Target?.Name}");
+                Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
+            }
+            finally { Recorder.Focus = Ui.Focused; }
+        });
+
+        await Test("learn", "the cursor starts in the password box, and the program tells it after the typing", async () =>
+        {
+            await Open("form", "Order form"); var h = await Window("Order form"); long typed = long.MaxValue;
+            var all = Ui.Scan(Ui.FromHandle(h)!, ControlType.Edit); var name = all.First(b => b.Name == "Full name").El; var pin = all.First(b => b.Name == "PIN").El;
+            Recorder.Focus = () => Environment.TickCount64 - typed > 500 ? pin : name;
+            try
+            {
+                var steps = await Lesson(async () =>
+                {
+                    pin.Focus(); await Task.Delay(300);
+                    Native.TypeText("hunter77", false, default); typed = Environment.TickCount64;
+                    await Task.Delay(50); Native.Press("Enter");
+                });
+                Same("AskMe,Key", string.Join(",", steps.Select(s => s.Kind)));
+                Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved"); Is(!Shown.Any(s => s.Contains("hunter77")), "the password was shown");
+            }
+            finally { Recorder.Focus = Ui.Focused; }
+        });
+
+        await Test("learn", "a box that changes what was typed, and then a password", async () =>
+        {
+            await Open("form", "Order form"); var h = await Window("Order form");
+            var amount = Ui.Scan(Ui.FromHandle(h)!, ControlType.Edit).First(b => b.Name == "Amount").El;
+            var steps = await Lesson(async () =>
+            {
+                await UserClick("Order form", "Amount", ControlType.Edit); Native.TypeText("1500", false, default); await Task.Delay(100);
+                amount.Patterns.Value.Pattern.SetValue("1,500.00"); Native.Press("Tab"); await UserTypes("hunter77");
+                await UserClick("Order form", "Save entry", ControlType.Button);
+            });
+            Same("Type,Key,AskMe,Click", string.Join(",", steps.Select(s => s.Kind))); Same("1500 in Amount", $"{steps[0].Text} in {steps[0].Target?.Name}");
+            Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
         });
 
         await Test("learn", "messages that pop up over the buttons", async () =>

@@ -25,18 +25,22 @@ public sealed class Recorder : IDisposable
     readonly BlockingCollection<Ev> _q = [];
     readonly InputHook _hook;
     readonly Thread _worker, _look;
-    volatile bool _run = true;
+    volatile bool _run = true; bool _ended;
     volatile Hover? _hover;
     (int x, int y) _down;
     long _lastClick; (int x, int y) _lastAt;
 
     // The field being typed into.
-    bool _typing, _secret, _dirty, _copied; long _from;
-    /// <summary>When a password box last had the cursor.</summary>
-    long _pin;
-    AutomationElement? _field; Target? _fieldTarget;
-    /// <summary>The box that was clicked just before, and the one that had the cursor before that.</summary>
-    Target? _clicked, _was;
+    bool _typing, _secret, _dirty, _copied; long _from, _till;
+    AutomationElement? _field; Target? _fieldTarget; string? _held;
+    /// <summary>The box that was clicked just before typing, the box used last, and the one used before the last click or Tab.</summary>
+    Target? _clicked, _used, _before; long _moved;
+    /// <summary>What the program named instead of the box that was clicked.</summary>
+    AutomationElement? _other;
+    /// <summary>What had the cursor lately, and whether that was for a password.</summary>
+    readonly ConcurrentQueue<(long At, string Key, bool Pin)> _cursor = new();
+    /// <summary>Typed text that no box shows, and when it was typed. It can still turn out to be a password.</summary>
+    readonly List<(Step Step, long From, long Till)> _doubts = [];
     /// <summary>Where the cursor is. The self-test makes it slow.</summary>
     internal static Func<AutomationElement?> Focus = Ui.Focused;
     readonly StringBuilder _buf = new();
@@ -62,7 +66,12 @@ public sealed class Recorder : IDisposable
         (int, int) last = default; long asked = 0;
         while (_run)
         {
-            if (Environment.TickCount64 - asked > 250) { asked = Environment.TickCount64; if (Focus() is { } f && Ui.IsPassword(f)) Interlocked.Exchange(ref _pin, Environment.TickCount64); }
+            if (Environment.TickCount64 - asked > 200)
+            {
+                asked = Environment.TickCount64; var f = Focus();
+                _cursor.Enqueue((asked, f == null ? "" : Ui.KeyOf(f), f != null && Ui.IsPassword(f)));
+                while (_cursor.Count > 200) _cursor.TryDequeue(out _);
+            }
             Native.GetCursorPos(out var p);
             var h = _hover;
             if ((p.X, p.Y) == last && (h == null || (h.X, h.Y) != (p.X, p.Y) || Environment.TickCount64 - h.At > 800))
@@ -122,19 +131,20 @@ public sealed class Recorder : IDisposable
         foreach (var e in _q.GetConsumingEnumerable())
             try { Handle(e); }
             catch (Exception x) when (x is InvalidOperationException or COMException or ArgumentException) { Store.Log("While learning: " + x.Message); }
-        Flush();
+        Flush(); Settle(true);
     }
 
     static bool SameChord(string a, string b) => a.Split('+').Select(k => k.Trim().ToLowerInvariant()).Order().SequenceEqual(b.Split('+').Select(k => k.Trim().ToLowerInvariant()).Order());
 
     void Handle(Ev e)
     {
+        Settle();
         if (e.Window != 0 && Ignore(e.Window)) return;
         switch (e.Kind)
         {
             case 'L' or 'R': Clicked(e); break;
             case 'D': Notes.Add("Dragging with the mouse is not learned. Use clicks and keys for that part."); break;
-            case 'C': StartField(e.At); if (!_secret) _buf.Append(e.Text); break;
+            case 'C': StartField(e.At); _till = e.At; if (!_secret) _buf.Append(e.Text); break;
             case 'B':
                 StartField(e.At);
                 if (_buf.Length > 0) _buf.Length--; else _dirty = true;
@@ -147,11 +157,12 @@ public sealed class Recorder : IDisposable
                 {
                     // Pasted from somewhere outside the job: keep the text itself, so it can change on each repeat.
                     var clip = Ui.Try(() => Launcher.Sta(() => System.Windows.Clipboard.ContainsText() ? System.Windows.Clipboard.GetText() : ""), "");
-                    if (clip != "" && clip.Length <= 5000) { StartField(e.At); if (!_secret) _buf.Append(clip.TrimEnd('\r', '\n')); return; }
+                    if (clip != "" && clip.Length <= 5000) { StartField(e.At); _till = e.At; if (!_secret) _buf.Append(clip.TrimEnd('\r', '\n')); return; }
                 }
                 if (_typing && InsideField.Contains(e.Text)) { _dirty = true; return; }
                 Flush();
                 if (e.Text is "Ctrl+C" or "Ctrl+X") _copied = true;
+                if (e.Text is "Tab" or "Shift+Tab") { _before = _used; _moved = e.At; }
                 Add(new Step { Kind = StepKind.Key, Text = e.Text, Target = Ui.WindowTarget(e.Window) });
                 break;
         }
@@ -171,7 +182,7 @@ public sealed class Recorder : IDisposable
         _lastClick = e.At; _lastAt = (e.X, e.Y);
         var t = e.Target ?? (Ui.At(e.X, e.Y) is { } el ? Ui.Describe(el, e.X, e.Y) : null);
         if (t == null || t.Type == nameof(ControlType.TitleBar)) return;
-        if (IsBox(t)) _was = t;
+        if (IsBox(t)) { _before = _used; _used = t; _moved = e.At; }
         if (t.ByPosition) Notes.Add("One click was on a spot without a name. It will be repeated at the same place in the window.");
         Add(new Step
         {
@@ -183,21 +194,38 @@ public sealed class Recorder : IDisposable
     void StartField(long at)
     {
         if (_typing) return;
-        _typing = true; _from = at; _dirty = false; _buf.Clear();
-        (_field, _fieldTarget) = Cursor();
-        // Some programs tell late that the cursor has moved, such as Chrome on a slow PC. After a click it is in the box that was clicked, after Tab in another one than before.
-        var last = Steps.LastOrDefault(); _clicked = last is { Kind: StepKind.Click, Target: { } c } && IsBox(c) ? c : null;
-        bool Old(Target? t) => _clicked != null ? t == null || !SameControl(_clicked, t) : last is { Kind: StepKind.Key, Text: "Tab" or "Shift+Tab" } && t != null && _was != null && SameControl(_was, t);
-        for (int i = 0; i < 50 && Old(_fieldTarget); i++) { Thread.Sleep(50); var (f, t) = Cursor(); if (!Old(t)) (_field, _fieldTarget) = (f, t); }
-        _secret = _field != null && Ui.IsPassword(_field) || _clicked != null && Old(_fieldTarget) && Ui.At(_lastAt.x, _lastAt.y) is { } u && Ui.IsPassword(u);
+        _typing = true; _from = _till = at; _dirty = false; _buf.Clear(); _other = null;
+        var last = Steps.LastOrDefault();
+        _clicked = last is { Kind: StepKind.Click or StepKind.DoubleClick, Target: { } c } && IsBox(c) ? c : null;
+        bool moved = _clicked != null || last is { Kind: StepKind.Key, Text: "Tab" or "Shift+Tab" };
+        var before = _cursor.LastOrDefault(x => x.At <= _moved).Key ?? "";
+        for (string? seen = null; ;)
+        {
+            var f = Focus(); var key = f == null ? "" : Ui.KeyOf(f);
+            if (key != seen) { seen = key; _field = f; _fieldTarget = f == null ? null : About(f); }
+            var t = _fieldTarget;
+            if (!moved || t != null && _clicked != null && SameControl(_clicked, t)) break;
+            // Some programs tell late that the cursor has moved, such as Chrome on a slow PC. Then it still seems to be where it was before the click or the Tab key.
+            if (t != null && key != before && (_before == null || !SameControl(_before, t)) && (_clicked == null || IsBox(t))) break;
+            if (Environment.TickCount64 - at > 1500)
+            {
+                if (AtClick() is ({ } box, { } about)) { _other = _field; (_field, _fieldTarget) = (box, about); }
+                break;
+            }
+            Thread.Sleep(50);
+        }
+        _secret = _field != null && Ui.IsPassword(_field);
+        _held = _field == null || _secret ? null : Ui.Value(_field);
     }
 
-    static (AutomationElement?, Target?) Cursor()
+    static Target? About(AutomationElement e)
     {
-        if (Focus() is not { } f) return (null, null);
-        var r = Ui.Rect(f);
-        return (f, Ui.Try(() => Ui.Describe(f, r.Left + r.Width / 2, r.Top + r.Height / 2, Native.GetForegroundWindow()), null));
+        var r = Ui.Rect(e);
+        return Ui.Try(() => Ui.Describe(e, r.Left + r.Width / 2, r.Top + r.Height / 2, Native.GetForegroundWindow()), null);
     }
+
+    /// <summary>The box that was clicked just before, if it is still in its place.</summary>
+    (AutomationElement?, Target?) AtClick() => _clicked != null && Ui.At(_lastAt.x, _lastAt.y) is { } u && Ui.Try(() => Ui.Describe(u, _lastAt.x, _lastAt.y), null) is { } t && SameControl(_clicked, t) ? (u, t) : (null, null);
 
     static bool IsBox(Target t) => t.Type is nameof(ControlType.Edit) or nameof(ControlType.ComboBox) or nameof(ControlType.Spinner);
 
@@ -209,16 +237,21 @@ public sealed class Recorder : IDisposable
         _field = null; _fieldTarget = null;
         if (_secret) { AskPassword(); return; }
         bool Has(AutomationElement? e) => e != null && Ui.Value(e) is { Length: < 5000 } v && v.Contains(text, StringComparison.OrdinalIgnoreCase);
-        // It is not where the cursor was said to be. Then it went into the box that was clicked, or it was a password.
-        if (text != "" && !Has(field) && !(_dirty && field != null && Ui.Value(field) is { Length: > 0 }))
+        // Some boxes change what was typed, such as 1500 to 1,500.00.
+        bool Changed() => field != null && t != null && IsBox(t) && Ui.Value(field) is { Length: > 0 } v && v != _held;
+        bool doubt = false;
+        // It is not there. Then it went into the other box, or it was a password.
+        if (text != "" && !Has(field) && !Changed())
         {
-            if (_clicked != null && Ui.At(_lastAt.x, _lastAt.y) is { } u && Has(u) && Ui.Try(() => Ui.Describe(u, _lastAt.x, _lastAt.y), null) is { } d && SameControl(_clicked, d)) { field = u; t = d; }
-            else if (Interlocked.Read(ref _pin) >= _from) { AskPassword(); return; }
+            if (Has(_other) && About(_other!) is { } named) { field = _other; t = named; }
+            else if (AtClick() is ({ } box, { } about) && Has(box)) { field = box; t = about; }
+            else if (Pinned(_from, _till)) { AskPassword(); return; }
+            else doubt = true;
         }
-        bool box = t != null && IsBox(t);
-        if (box) _was = t;
+        bool isBox = t != null && IsBox(t);
+        if (isBox) _used = t;
         bool replace = false, holds = false;
-        if (box && field != null)
+        if (isBox && field != null)
         {
             var now = Ui.Value(field);
             if (now != null && now.Length < 5000)
@@ -231,30 +264,49 @@ public sealed class Recorder : IDisposable
             }
         }
         if (text == "") return;
-        if (Steps.LastOrDefault() is { Kind: StepKind.Click } c && box && c.Target != null && SameControl(c.Target, t!)) Steps.RemoveAt(Steps.Count - 1);
+        if (Steps.LastOrDefault() is { Kind: StepKind.Click } c && isBox && c.Target != null && SameControl(c.Target, t!)) Steps.RemoveAt(Steps.Count - 1);
         while (replace && Steps.LastOrDefault() is { Kind: StepKind.Key, Text: "Ctrl+A" or "Delete" or "Backspace" }) Steps.RemoveAt(Steps.Count - 1);
-        Add(new Step { Kind = StepKind.Type, Text = text, Target = t, Replace = replace, Holds = holds });
+        var step = new Step { Kind = StepKind.Type, Text = text, Target = t, Replace = replace, Holds = holds };
+        if (doubt) _doubts.Add((step, _from, _till));
+        Add(step, doubt ? "Type text" : null);
     }
 
-    void AskPassword()
+    /// <summary>Tells if a password box had the cursor during that time or just after it.</summary>
+    bool Pinned(long from, long till) => _cursor.Any(x => x.Pin && x.At >= from && x.At <= till + 1000);
+
+    /// <summary>Some programs tell late that the cursor is in a password box. Then what was typed there is taken out again.</summary>
+    void Settle(bool wait = false)
     {
-        _secret = false;
-        Notes.Add("Passwords are never saved. I will stop and let you type it.");
-        Add(new Step { Kind = StepKind.AskMe, Text = "Type your password, then press Continue." });
+        foreach (var d in _doubts.ToList())
+        {
+            while (wait && !Pinned(d.From, d.Till) && Environment.TickCount64 < d.Till + 1000) Thread.Sleep(50);
+            var i = Steps.FindIndex(s => ReferenceEquals(s, d.Step));
+            if (i >= 0 && Pinned(d.From, d.Till)) { Steps[i] = Password(); Learned?.Invoke(Steps.Count, Steps[i].Describe()); }
+            else if (i >= 0 && Environment.TickCount64 < d.Till + 1200) continue;
+            _doubts.Remove(d);
+        }
     }
+
+    Step Password()
+    {
+        Notes.Add("Passwords are never saved. I will stop and let you type it.");
+        return new Step { Kind = StepKind.AskMe, Text = "Type your password, then press Continue." };
+    }
+
+    void AskPassword() { _secret = false; Add(Password()); }
 
     static bool SameControl(Target a, Target b) => a.Process == b.Process && a.Type == b.Type && a.AutomationId == b.AutomationId && (a.AutomationId != "" || a.Name == b.Name) && a.Index == b.Index;
 
-    void Add(Step s) { Steps.Add(s); Learned?.Invoke(Steps.Count, s.Describe()); }
+    void Add(Step s, string? say = null) { Steps.Add(s); Learned?.Invoke(Steps.Count, say ?? s.Describe()); }
 
     /// <summary>Ends the lesson and returns what was learned.</summary>
     public List<Step> Finish()
     {
-        if (!_run) return Steps;
-        _run = false;
+        if (_ended) return Steps;
+        _ended = true;
         _hook.Dispose();
         _q.CompleteAdding();
-        _worker.Join(15000); _look.Join(3000);
+        _worker.Join(15000); _run = false; _look.Join(3000);
         return Steps;
     }
 
