@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Phone Agent</string>
+    <string name="speak">Speak an instruction</string>
+    <string name="practice">Practice</string>
+    <string name="agent_short">Taps and types for you when you start a job</string>
+    <string name="agent_about">Phone Agent does the jobs you give it. For that it reads what is on the screen, and taps and types for you.\n\nIt only does this while you show it a job or a job is running. A strip on the screen shows it, with a Stop button. What it reads stays on this phone. Only when you use the AI with your own key, the text or a picture of the screen is sent to Anthropic.</string>
+</resources>

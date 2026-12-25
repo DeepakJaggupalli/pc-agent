@@ -401,6 +401,41 @@ public static class SelfTest
             return Task.CompletedTask;
         });
 
+        await Test("phone", "Google's phone tools can be fetched", async () =>
+        {
+            var d = Path.Combine(_out, "tools"); Directory.CreateDirectory(d);
+            using var p = Process.Start(new ProcessStartInfo(await PhoneSetup.GetTools(d, default), "version") { RedirectStandardOutput = true, UseShellExecute = false })!;
+            var said = await p.StandardOutput.ReadToEndAsync(); await p.WaitForExitAsync();
+            Is(said.Contains("Android Debug Bridge"), "the tools said: " + said);
+            await PhoneSetup.Remove(d); Is(!Directory.Exists(d), "the tools were not removed afterwards");
+        });
+
+        await Test("phone", "puts the phone app on a phone and keeps its other services on", async () =>
+        {
+            // A stand-in phone that already has another accessibility service.
+            var d = Path.Combine(_out, "phone"); Directory.CreateDirectory(d); var log = Path.Combine(d, "said.txt"); File.WriteAllText(log, "");
+            File.WriteAllText(Path.Combine(d, "adb.cmd"), """
+                @echo off
+                >>"%~dp0said.txt" echo %*
+                if "%1"=="devices" (echo List of devices attached& echo ZY22TEST	device& exit /b 0)
+                if "%3"=="install" (echo Performing Streamed Install& echo Success& exit /b 0)
+                echo %* | findstr /c:"getprop" >nul && (echo 36& exit /b 0)
+                echo %* | findstr /c:"settings get secure" >nul || exit /b 0
+                findstr /c:"allow_listener" "%~dp0said.txt" >nul && (echo app.phoneagent/app.phoneagent.AgentService& exit /b 0)
+                echo com.other/.Reader
+                """);
+            PhoneSetup.TestAdb = Path.Combine(d, "adb.cmd");
+            var steps = new List<string>(); string said;
+            try { said = await PhoneSetup.Run(steps.Add, default); } finally { PhoneSetup.TestAdb = null; }
+            var all = File.ReadAllText(log);
+            Is(said.StartsWith("Done. Phone Agent is open on the phone. You can"), said + "\n" + all);
+            Is(all.Contains("-s ZY22TEST install -r"), "not installed: " + all); Is(all.Contains("'com.other/.Reader:app.phoneagent/app.phoneagent.AgentService'"), "the other service was switched off: " + all);
+            Is(all.Contains("pm grant app.phoneagent android.permission.POST_NOTIFICATIONS") && all.Contains("cmd notification allow_listener app.phoneagent/app.phoneagent.Listener") && all.Contains("am start -n app.phoneagent/.MainActivity"), "something was not switched on: " + all);
+            Is(!Directory.Exists(Path.Combine(Store.Dir, "phone-setup")), "the tools were left behind");
+        });
+
+        if (_group == "excel") await Excel();
+
         if (_group is "" or "pages")
         {
         foreach (var (ok, text) in await Task.Run(Doctor.Run)) Line($"NOTE  {(ok ? "ok " : "-- ")} {text}");
@@ -477,6 +512,66 @@ public static class SelfTest
         var text = string.Join(" ", Ui.Scan(Ui.FromHandle(h)!, ControlType.Text).Select(i => i.Name));
         var want = dropdown ? "Asha/Delhi/10 ; Bala/Chennai/20 ; Chitra/Delhi/30 ; Dev/Chennai/40" : "Asha/Pune/10 ; Bala/Pune/20 ; Chitra/Pune/30";
         Is(text.Contains(want), $"the page shows: {Regex.Match(text, "Asha/.*").Value}");
+    }
+
+    /// <summary>Real Excel, in a new workbook that is thrown away afterwards. GitHub's computers have no Excel, so this group only runs when it is asked for.</summary>
+    static async Task Excel()
+    {
+        dynamic x = Activator.CreateInstance(Type.GetTypeFromProgID("Excel.Application") ?? throw new Exception("Excel is not installed here"))!;
+        x.DisplayAlerts = false; dynamic book = x.Workbooks.Add(); dynamic sheet = book.Worksheets[1];
+        try
+        {
+            const string title = "PC Agent test sheet"; nint h = (nint)(int)x.Hwnd; x.ActiveWindow.Caption = title;
+            void Put(string first, params string[][] rows) { for (int i = 0; i < rows.Length; i++) for (int k = 0; k < rows[i].Length; k++) sheet.Range[first].Offset[i, k].Value2 = rows[i][k]; }
+            string Has(string first, int rows, int columns) => string.Join(",", Enumerable.Range(0, rows).Select(i => string.Join("|", Enumerable.Range(0, columns).Select(k => (string)(Convert.ToString(sheet.Range[first].Offset[i, k].Value2) ?? "")))));
+            // Someone may come back to the computer in the middle of this. Nothing may land in another window then.
+            async Task Keys(nint window, string text, params string[] keys)
+            {
+                Is(Native.GetForegroundWindow() == window, "another window came to the front"); if (text != "") await UserTypes(text);
+                foreach (var k in keys) { Is(Native.GetForegroundWindow() == window, "another window came to the front"); Native.Press(k); await Task.Delay(350); }
+            }
+            Put("A1", ["Name", "City"]); Put("D1", ["Order", "Status"], ["501", "Open"], ["502", "Open"], ["503", "Open"], ["504", "Open"], ["505", "Open"]); Put("G1", ["Customer", "Amount"], ["Asha", "10"], ["Bala", "20"], ["Chitra", "30"], ["Dev", "40"]);
+            x.Visible = true; Native.BringToFront(h); await Task.Delay(2500);
+            foreach (var i in Ui.Scan(Ui.FromHandle(h)!, ControlType.DataItem).Take(8)) Line($"      | {i.Type} id={i.Id} \"{i.Name}\" {i.Class} {i.Area}");
+
+            await Test("excel", "types into the next rows of Excel", async () =>
+            {
+                Native.BringToFront(h);
+                var r = Learner.Build("Excel rows", await Lesson(async () => { await UserClick(title, "A2", ControlType.DataItem); await Keys(h, "Asha Rao", "Tab"); await Keys(h, "Hyderabad", "Enter"); }));
+                Line("      columns: " + string.Join(", ", r.Columns)); Learner.AddRows(r, "Ravi Kumar\tPune\nMeena Iyer\tChennai");
+                await Hub.RunRoutine(r, r.Done);
+                Same("Asha Rao|Hyderabad,Ravi Kumar|Pune,Meena Iyer|Chennai", Has("A2", 3, 2));
+            });
+            await Test("excel", "replaces what the cells hold", async () =>
+            {
+                Native.BringToFront(h);
+                Task<List<Step>> Show(string cell) => Lesson(async () => { await UserClick(title, cell, ControlType.DataItem); await Keys(h, "Done", "Enter"); });
+                var r = Learner.Build("Excel status", await Show("E2")); Line("      " + Learner.Merge(r, await Show("E3"))); r.Times = 5; r.Columns.Clear();
+                await Hub.RunRoutine(r, r.Done);
+                Same("501|Done,502|Done,503|Done,504|Done,505|Done,|", Has("D2", 6, 2));
+            });
+            await Test("excel", "copies from Excel into another program", async () =>
+            {
+                var log = await Open("form", "Order form"); var form = await Window("Order form");
+                var r = Learner.Build("From Excel", await Lesson(async () =>
+                {
+                    Native.BringToFront(h); await UserClick(title, "G2", ControlType.DataItem); await Keys(h, "", "Ctrl+C"); Native.BringToFront(form); await UserClick("Order form", "Full name", ControlType.Edit); await Keys(form, "", "Ctrl+V");
+                    Native.BringToFront(h); await UserClick(title, "H2", ControlType.DataItem); await Keys(h, "", "Ctrl+C"); Native.BringToFront(form); await UserClick("Order form", "Amount", ControlType.Edit); await Keys(form, "", "Ctrl+V");
+                    await UserClick("Order form", "Save entry", ControlType.Button);
+                }));
+                r.Times = 4; await Hub.RunRoutine(r, r.Done);
+                Same("Asha|10,Bala|20,Chitra|30,Dev|40", Read(log));
+            });
+            await Test("excel", "goes on in rows that are not on the screen", async () =>
+            {
+                Native.BringToFront(h);
+                var r = Learner.Build("Excel far", await Lesson(async () => { await UserClick(title, "B2", ControlType.DataItem); await Keys(h, "first", "Enter"); }));
+                Learner.AddRows(r, string.Join("\n", Enumerable.Range(3, 78).Select(n => "row " + n))); r.Done = 76;
+                await Hub.RunRoutine(r, r.Done);
+                Same("row 78,row 79,row 80", Has("B78", 3, 1)); Same("", Has("B77", 1, 1));
+            });
+        }
+        finally { try { book.Close(false); } finally { x.Quit(); System.Runtime.InteropServices.Marshal.FinalReleaseComObject(x); } }
     }
 
     static async Task PickOption(string name)
@@ -563,7 +658,7 @@ public static class SelfTest
         var w = new MainWindow { Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual, Width = Math.Min(1240, SystemParameters.WorkArea.Width), Height = Math.Min(780, SystemParameters.WorkArea.Height) };
         w.Show(); w.Activate();
         var h = new WindowInteropHelper(w).Handle;
-        foreach (var p in new[] { "PageDo", "PageTeach", "PageTeams", "PageStart", "PageSchedule", "PageHistory", "PageSettings" }) { w.Show(p); await Task.Delay(900); Shot($"page-{p[4..].ToLowerInvariant()}.png", h); }
+        foreach (var p in new[] { "PageDo", "PageTeach", "PageTeams", "PagePhone", "PageStart", "PageSchedule", "PageHistory", "PageSettings" }) { w.Show(p); await Task.Delay(900); Shot($"page-{p[4..].ToLowerInvariant()}.png", h); }
         w.Show("PageTeach"); w.Tabs.SelectedIndex = 1; await Task.Delay(700); Shot("page-teach-steps.png", h);
         w.Tabs.SelectedIndex = 2; await Task.Delay(500); Shot("page-teach-repeat.png", h);
         w.Hide();

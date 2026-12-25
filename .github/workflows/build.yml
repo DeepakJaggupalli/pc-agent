@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [basics, learn, teams, ai, chrome, pages, web, lists]
+        group: [basics, learn, teams, ai, chrome, pages, web, lists, phone]
     steps:
       - uses: actions/setup-dotnet@v5
         with:
@@ -72,4 +72,4 @@ jobs:
       - name: Publish the app
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/PcAgent.exe --repo "$GITHUB_REPOSITORY" --title "PC Agent ${GITHUB_REF_NAME#v}" --notes "Needs Windows 10 or 11 and the .NET 10 Desktop Runtime. Put PcAgent.exe in its own folder and open it. All tests passed on Windows."
+        run: gh release create "$GITHUB_REF_NAME" out/PcAgent.exe --repo "$GITHUB_REPOSITORY" --title "PC Agent and Phone Agent ${GITHUB_REF_NAME#v}" --notes "PcAgent.exe is for Windows 10 or 11 and needs the .NET 10 Desktop Runtime. Put it in its own folder and open it. PhoneAgent.apk is for Android 5 and newer and is added a few minutes later, when its own tests have passed. The easiest way to install it is the page My phone in PC Agent."

@@ -38,6 +38,7 @@
                 <ListBoxItem Tag="PageDo" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE945;"/><TextBlock Text="Do it"/></StackPanel></ListBoxItem>
                 <ListBoxItem Tag="PageTeach" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8EE;"/><TextBlock Text="Show and repeat"/></StackPanel></ListBoxItem>
                 <ListBoxItem Tag="PageTeams" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8BD;"/><TextBlock Text="Teams"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PagePhone" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8EA;"/><TextBlock Text="My phone"/></StackPanel></ListBoxItem>
                 <ListBoxItem Tag="PageStart" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;"/><TextBlock Text="When I sign in"/></StackPanel></ListBoxItem>
                 <ListBoxItem Tag="PageSchedule" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE787;"/><TextBlock Text="Schedule"/></StackPanel></ListBoxItem>
                 <ListBoxItem Tag="PageHistory" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;"/><TextBlock Text="History and tidy-up"/></StackPanel></ListBoxItem>
@@ -187,6 +188,21 @@
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>
+
+            <ScrollViewer x:Name="PagePhone" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Style="{StaticResource H1}" Text="My phone"/>
+                    <TextBlock Style="{StaticResource Sub}" Text="Phone Agent does the same on your Android phone: show it a job once and it repeats it, tell it what to do, and hear who answered. It needs Android 5 or newer."/>
+                    <TextBlock Style="{StaticResource H2}" Text="Put it on the phone" Margin="0,14,0,8"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="If your company manages the phone, ask its IT team first. Its rules may not allow apps like this."/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="1.  On the phone, open Settings, About phone, and tap Build number seven times. Then open Settings, System, Developer options, and switch on USB debugging."/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="2.  Connect the phone to this PC with a USB cable. When the phone asks, tap Allow."/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,12" Text="3.  Press the button below. I install the app and switch on its two permissions: to tap and read the screen, and to see notifications."/>
+                    <Button x:Name="PhoneButton" Content="Put Phone Agent on my phone" Click="Phone_Click" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Left"/>
+                    <TextBlock x:Name="PhoneSays" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                    <TextBlock Style="{StaticResource Sub}" FontSize="13" Margin="0,18,0,0" Text="For this, Google's phone tools (about 8 MB) are downloaded and deleted again afterwards. Switch USB debugging off when you are done."/>
+                </StackPanel>
+            </ScrollViewer>
 
             <DockPanel x:Name="PageStart" Visibility="Collapsed">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource H1}" Text="When I sign in"/>

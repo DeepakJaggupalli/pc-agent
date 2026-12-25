@@ -95,6 +95,14 @@ public partial class MainWindow : Window
         if (tag == "PageTeams") People.Items.Refresh();
     }
 
+    async void Phone_Click(object s, RoutedEventArgs e)
+    {
+        PhoneButton.IsEnabled = false;
+        try { PhoneSays.Text = await PhoneSetup.Run(t => Dispatcher.Invoke(() => PhoneSays.Text = t + "..."), CancellationToken.None); }
+        catch (Exception x) { PhoneSays.Text = x.Message; Store.Log("Phone setup: " + x.Message); }
+        PhoneButton.IsEnabled = true;
+    }
+
     // ---- Do it ----
 
     async void Go_Click(object s, RoutedEventArgs e) => await Go();

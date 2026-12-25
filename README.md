@@ -1,78 +1,106 @@
-# PC Agent
+# PC Agent and Phone Agent
 
-A Windows app that does your PC work for you. Tell it what to do, or show it a job once and it does the same job for the rest of your list.
+Two apps that do your repeated work for you, one for Windows and one for Android. Tell them what to do, or show a job once and they do the same for the rest of your list.
 
-## Start
+| | PC Agent | Phone Agent |
+|---|---|---|
+| Runs on | Windows 10 and 11 | Android 5 and newer |
+| Get it | [PcAgent.exe](https://github.com/DeepakJaggupalli/pc-agent/releases/latest/download/PcAgent.exe) | [PhoneAgent.apk](https://github.com/DeepakJaggupalli/pc-agent/releases/latest/download/PhoneAgent.apk), or from the PC app |
 
-1. Download `PcAgent.exe` from [Releases](https://github.com/DeepakJaggupalli/pc-agent/releases/latest). It needs Windows 10 or 11 and the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+The two apps work on their own. Jobs you teach one are not copied to the other.
+
+## Start on the PC
+
+1. Install the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) and download `PcAgent.exe`.
 2. Put it in its own folder and open it. Everything it saves goes into a `data` folder beside it, so deleting the folder removes it all. If you switched on "Start PC Agent when I sign in", switch that off first.
 3. Go to **Settings** and press **Check what works on this PC**.
 
 The app is not signed, so Windows may ask before it opens a downloaded copy.
 
+## Start on the phone
+
+The easy way is over a USB cable, from the PC app: open **My phone** and follow the three steps. It installs the app and switches on its permissions.
+
+If your company manages the phone, ask its IT team first. Its rules may not allow apps that read the screen and tap for you.
+
+You can also open `PhoneAgent.apk` on the phone itself. Two things may get in the way, because the app comes from outside the Play Store and can tap for you:
+
+- In some countries, India among them, Google Play Protect blocks such apps when they were downloaded with a browser or a chat app. Use the USB way there.
+- On Android 13 and newer, the accessibility switch may be grey. Open the app's **App info**, tap the three dots, choose **Allow restricted settings**, and try again.
+
+The first page of the app shows what still has to be switched on.
+
 ## Show a job once, repeat it
 
-1. Open **Show and repeat** and press **New**. To try it safely, press **Open a practice form**.
-2. Press **Show me the job**, do the job once as usual, then press **Done** in the strip at the top of the screen.
-3. What you typed or picked becomes the columns of a list. Add the other items, or press **Paste from Excel**.
+1. On the PC open **Show and repeat**, on the phone **Teach**. Both have a practice page to try it safely.
+2. Start showing, do the job once as usual, for one item. Then press **Done** in the strip at the top of the screen. On the phone you can drag the strip away when it covers something.
+3. What you typed or picked becomes the columns of a list. Add the other items one by one, or paste them from a sheet.
 4. Press **Do the rest**. It does the second item, asks you to check it, then does the others.
 
-If it guesses wrong about what changes, press **Show it a second time** and do the next item yourself. It compares the two.
+If it guesses wrong about what changes, show it the next item too. It compares the two.
 
-For lists on screen, such as an Approve button on every row, tick **Keep going until there are no more items**. It recognises the next row by what it says, so finished rows may stay, disappear, or disappear late. Before it presses a button, it checks that the boxes still hold what it typed.
+For lists on screen, such as an Approve button on every row, tick **Keep going until there are no more items**. It recognises the next row by what it says, so finished rows may stay, disappear, or disappear late, and it scrolls by itself. Before it presses a button, it checks that the boxes still hold what it typed.
 
 If a button is missing, it stops and asks: try again, I did it, skip this item, or stop. A stopped job continues from the item it reached.
 
 ## Tell it what to do
 
-These work without AI:
+These work without AI, typed or spoken:
 
 | Write or say | What happens |
 |---|---|
-| `Message Ravi: can we meet at 5` | Opens the Teams chat, shows you the message, sends it, then watches for the answer |
-| `Read messages from Ravi` | Shows the last messages of that chat |
+| `Message Ravi: can we meet at 5` | Shows you the message, sends it, then watches for the answer. The PC uses Teams; the phone uses WhatsApp, Teams or text messages |
+| `Read messages from Ravi` | Reads the last messages of that chat |
 | `Open chrome and teams` | Opens both |
 | `Open chrome, check demo courses` | Opens Chrome and searches |
-| `Open my things` | Opens your saved windows in their places |
+| `Open my things` | Opens your saved list. The PC puts the windows back in their places |
 | `Run Daily report` | Runs a job you taught |
 
-When someone answers, a pop-up offers **Read out**, **Reply** and **Ignore**. Keep Teams open for this. It can be behind other windows or minimised. When Teams is closed, the app can only go by its pop-ups, which is less reliable.
+When someone answers, you get **Read out** and **Reply**. On the PC, keep Teams open for this, also in the background. On the phone, it works from the notifications of your chat apps, and you can speak the reply.
 
-Anything else, such as "find three demo courses and compare them", uses Claude. That needs your own key from [platform.claude.com](https://platform.claude.com), which is paid by use. Add it in **Settings**.
+Anything else, such as "find three demo courses and compare them", uses Claude. That needs your own key from [platform.claude.com](https://platform.claude.com), which is paid by use.
 
 ## Also included
 
-- Opens your windows in the same places when you sign in to Windows. For a browser, it saves the page in front of each window. To get all tabs back, switch on "Continue where you left off" in the browser and put only the browser in the list
-- Runs taught jobs on a schedule
-- Tidies a folder by file type, with undo
-- History of what it did, and a summary of the day
-- Backup and restore of your jobs and settings
+| PC Agent | Phone Agent |
+|---|---|
+| Opens your windows in the same places when you sign in | Opens your apps and websites after a restart |
+| Runs jobs at set times | Runs jobs at set times |
+| Tidies a folder by file type, with undo | Quick settings button and assistant key for speaking |
+| Reads replies aloud | Reads messages aloud, always or only with headphones, in the language they are written in |
+| | Answers "I'm busy" for you, if you switch it on: only people you watch, at most once an hour each |
+| | Puts a job on the home screen as an icon |
+| | Adds items from text or a CSV file that you share from another app |
+| History, summary of the day, backup | History, summary of the day, backup |
 
 ## Safety and privacy
 
-- **Ctrl+Alt+End** stops everything. It also waits whenever you touch the mouse or keyboard.
-- It asks before sending messages, and before the AI presses buttons such as Submit, Delete or Pay. You can change the words and switch this off.
-- It checks the name on the Teams chat before typing and again before sending.
-- Passwords are never recorded. It stops and lets you type them.
-- Your jobs, list and history stay on your PC. The AI key is encrypted for your Windows account.
-- Only when you use the AI: the text, and sometimes a picture, of the window being used is sent to Anthropic.
+- Stop at any time: **Ctrl+Alt+End** on the PC, the **Stop** button or a volume key on the phone. Both also wait while you use the mouse, keyboard or screen yourself.
+- They ask before sending messages, and before the AI presses buttons such as Submit, Delete or Pay. You can change the words and switch this off. The "I'm busy" answer on the phone is sent without asking, so it is off until you switch it on.
+- On the phone, the AI may not use payment and banking apps unless you allow it.
+- Passwords are never recorded. The job stops and lets you type them.
+- Your jobs, lists and history stay on your PC or phone. The AI key is encrypted (on the phone from Android 6).
+- Only when you use the AI: the text, and sometimes a picture, of the screen being used is sent to Anthropic.
 
 ## Limits
 
-- The laptop must be on and unlocked. The app uses the real mouse and keyboard, so you cannot use them for something else meanwhile.
-- It cannot control programs that run as administrator.
-- Dragging with the mouse is not learned.
+- The PC or phone must be on and unlocked, and it is busy while a job runs: the real mouse, keyboard or screen is used.
+- Dragging and swiping are not learned. Scrolling is done by itself.
+- Some apps, such as banking apps and games, do not show their buttons to other apps. There only fixed spots on the screen can be repeated.
 - A list that is split over several pages is done one page at a time.
-- Teams is controlled through its normal window. If Microsoft changes that window, the Teams part may need an update.
+- Chat apps are used through their normal screens. If one changes its screen a lot, that part may need an update.
+- On the PC, programs that run as administrator cannot be controlled.
+- Before Android 7, the phone app can press buttons and fill in boxes, but not tap a bare spot on the screen. Android 5.0 also refuses to let it pick from a drop-down, so there the job asks you to do that step.
+- On Android 5 and 6, keep Chrome and Android System WebView up to date in the Play Store. Filling in web pages could not be tested on those two.
 - On a work account, check that your company allows this kind of automation.
 
 ## Build and test
 
-GitHub Actions builds the app and tests it on Windows. The tests act like a person: they fill in forms, tick off lists and use slow web pages in Chrome, then check that the app repeats the work correctly. Teams is tested with a stand-in window, so nothing is ever sent.
+GitHub Actions builds both apps and tests them like a person would: on Windows with real windows and Chrome, and on emulated phones from Android 5 to 17. The tests fill in forms, tick off lists and answer messages, then check that every item was done once and in order. Teams and the AI are replaced by stand-ins, so no message is ever sent. One phone test knocks at the real AI service with a made-up key, to see that every Android version can reach it.
 
 ```
 dotnet publish src/PcAgent -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o out
-out\PcAgent.exe --selftest results
+gradle -p android :app:assembleRelease
 ```
 
-Pushing a tag such as `v1.0.1` publishes a release when all tests pass.
+Pushing a tag such as `v1.1.0` publishes both apps when all tests pass.

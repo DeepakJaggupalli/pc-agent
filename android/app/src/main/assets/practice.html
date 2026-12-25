@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Practice shop</title>
+<style>body{font:16px sans-serif;margin:16px;color:#1a1b1d;background:#fff}label{display:block;margin:12px 0 4px}input,select,button{font:inherit;padding:10px;border:1px solid #999;border-radius:8px;background:#fff;color:inherit}input,select{width:100%;box-sizing:border-box}table{width:100%;border-collapse:collapse;margin-top:20px}td{padding:10px 4px;border-top:1px solid #ddd}</style>
+<h2>Add a customer</h2>
+<form id="f"><label for="who">Customer name</label><input id="who" autocomplete="off"><label for="mail">Phone</label><input id="mail" autocomplete="off"><p><button type="submit">Add customer</button></p></form>
+<h2>Orders</h2><table id="t"></table>
+<script>
+f.onsubmit=function(e){e.preventDefault();app.done(who.value+", "+mail.value);setTimeout(function(){f.reset()},600)};
+for(var i=201;i<=212;i++){(function(n){var r=t.insertRow();r.insertCell().textContent="Order "+n;r.insertCell().textContent=(n%7+1)+" lamps";var b=document.createElement("button");b.textContent="Ship";b.onclick=function(){app.done("ship "+n);b.disabled=true;setTimeout(function(){r.remove()},500)};r.insertCell().appendChild(b)})(i)}
+</script></html>

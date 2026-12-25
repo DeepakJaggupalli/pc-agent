@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Page" parent="android:Theme.Material.NoActionBar"><item name="android:colorAccent">#8AB8FF</item><item name="android:colorPrimary">#8AB8FF</item><item name="android:windowBackground">@color/back</item></style>
+    <style name="Pop" parent="android:Theme.Material.Dialog.NoActionBar"><item name="android:colorAccent">#8AB8FF</item><item name="android:windowMinWidthMinor">90%</item></style>
+    <style name="Clear" parent="android:Theme.Material.NoActionBar"><item name="android:colorAccent">#8AB8FF</item><item name="android:windowIsTranslucent">true</item><item name="android:windowBackground">@android:color/transparent</item><item name="android:windowAnimationStyle">@null</item></style>
+    <color name="back">#121314</color>
+</resources>
