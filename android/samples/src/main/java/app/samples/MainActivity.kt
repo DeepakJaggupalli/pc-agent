@@ -1,7 +1,17 @@
 package app.samples
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -41,6 +51,18 @@ import kotlinx.coroutines.launch
 
 class Order(val no: Int) { val text = "${listOf("Ravi", "Asha", "Kiran", "Meena")[no % 4]}, ${no % 3 + 1} lamps" }
 
+/** A message that pops up over everything for some seconds, like those of chat apps. */
+class Pop : BroadcastReceiver() {
+    @Suppress("DEPRECATION")
+    override fun onReceive(c: Context, i: Intent) {
+        val m = c.getSystemService(NotificationManager::class.java); if (i.hasExtra("off")) { m.cancelAll(); return }
+        if (Build.VERSION.SDK_INT >= 26) m.createNotificationChannel(NotificationChannel("chat", "Messages", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).putExtra("page", "message"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, "chat") else Notification.Builder(c).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+        m.cancelAll(); m.notify(SystemClock.uptimeMillis().toInt(), n.setSmallIcon(android.R.drawable.sym_action_chat).setContentTitle("Meena Iyer").setContentText("Are you coming?").setContentIntent(open).setAutoCancel(true).build())
+    }
+}
+
 /** Pages like those in everyday apps: a RecyclerView and Jetpack Compose. What was done is written to the log. */
 class MainActivity : ComponentActivity() {
     private var round = 0
@@ -50,6 +72,8 @@ class MainActivity : ComponentActivity() {
 
     private fun show(i: Intent) {
         val p = i.getStringExtra("page") ?: "form"; round++; done("open $p")
+        // Stops with a fault after a while, when another app is in front.
+        if (p == "crash") Handler(Looper.getMainLooper()).postDelayed({ error("on purpose") }, 16_000)
         if (p.startsWith("recycler")) setContentView(recycler(p.endsWith("leave")))
         else setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { key(round) { if (p.startsWith("list")) Orders(p.endsWith("leave")) else Form() } } } }
     }

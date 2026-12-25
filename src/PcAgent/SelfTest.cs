@@ -164,6 +164,36 @@ public static class SelfTest
             Is(r.Done == 4, "all four should be marked done");
         });
 
+        await Test("learn", "messages that pop up over the buttons", async () =>
+        {
+            var log = await Open("form", "Order form"); var h = await Window("Order form");
+            var steps = await Lesson(async () =>
+            {
+                await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
+                await UserClick("Order form", "Amount", ControlType.Edit); await UserTypes("1500");
+                await UserClick("Order form", "Save entry", ControlType.Button);
+            });
+            var r = Learner.Build("Orders", steps); Learner.AddRows(r, "Bala Iyer\t20\nDev Nair\t30\nEsha Jain\t40\nFarah Khan\t50");
+            var (x, y) = Ui.Centre(Ui.Scan(Ui.FromHandle(h)!, ControlType.Button).First(b => b.Name == "Save entry").El);
+            var opened = Path.Combine(_out, $"log-{++_no}-message.txt"); File.WriteAllText(opened, "");
+            using var over = new CancellationTokenSource(); int count = 0;
+            async Task Chat()
+            {
+                while (!over.IsCancellationRequested)
+                {
+                    Started.Add(Process.Start(Environment.ProcessPath!, ["--testwindow", $"message {x - 180} {y - 55}", opened])); count++;
+                    try { await Task.Delay(6000, over.Token); } catch (OperationCanceledException) { }
+                }
+            }
+            var chat = Chat(); for (int i = 0; i < 60 && !Native.Windows().Any(w => Native.Title(w) == "New message"); i++) await Task.Delay(100);
+            await Task.Delay(300); Shot("message.png", 0);
+            await Hub.RunRoutine(r, r.Done); over.Cancel(); await chat;
+            Line($"      {count} messages popped up");
+            Same("Asha Rao|1500,Bala Iyer|20,Dev Nair|30,Esha Jain|40,Farah Khan|50", Read(log));
+            Same("", Read(opened));
+            Is(!Ask.Said.Any(s => s.Contains("I'm stuck")), "it should wait for the message to go instead of asking");
+        });
+
         await Test("learn", "show a list once, then approve all the others", async () =>
         {
             var log = await Open("list", "Task list");

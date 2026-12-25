@@ -49,6 +49,8 @@ class Teacher(private val s: AgentService, private val name: String, private val
     /** The screen the owner's finger touches. Touches made by this app come from no real device. */
     @Volatile private var device = -9
     private var keys = false
+    /** Takes the question away that is on the screen. */
+    @Volatile private var question: (() -> Unit)? = null
 
     fun start() {
         s.teacher = this; s.alert(true)
@@ -61,7 +63,7 @@ class Teacher(private val s: AgentService, private val name: String, private val
 
     private fun end(result: List<Step>?) {
         if (over) return
-        over = true; s.teacher = null; s.alert(false)
+        over = true; s.teacher = null; s.alert(false); question?.invoke()
         Overlay.remove(s, sheet); Overlay.hide(); thread.quitSafely()
         done(result)
     }
@@ -81,8 +83,11 @@ class Teacher(private val s: AgentService, private val name: String, private val
     @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
     private inner class Sheet(c: Context) : View(c) {
         private val points = ArrayList<PointF>()
+        private var own = false
         override fun onTouchEvent(e: MotionEvent): Boolean {
-            if (passing || e.deviceId <= 0 && e.deviceId != device && SystemClock.uptimeMillis() - s.ownTouch < 3000) { caught = true; return true }
+            // A touch belongs to the one who began it, this app or the owner. On a slow phone its end may come late.
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) { own = passing || e.deviceId <= 0 && e.deviceId != device && SystemClock.uptimeMillis() - s.ownTouch < 3000; if (own) caught = true }
+            if (own) return true
             device = e.deviceId
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { points.clear(); points.add(PointF(e.rawX, e.rawY)) }
@@ -96,6 +101,8 @@ class Teacher(private val s: AgentService, private val name: String, private val
 
     private fun touched(p: List<PointF>, ms: Long) {
         if (over) return
+        // The owner carries on, so the question about Enter is answered.
+        question?.invoke(); question = null
         val a = p[0]; val slop = 12 * s.resources.displayMetrics.density
         val moved = p.any { hypot(it.x - a.x, it.y - a.y) > slop }
         try { if (!moved) note(a, ms) } catch (e: RuntimeException) { Store.log("While watching: ${e.message}") }
@@ -117,7 +124,7 @@ class Teacher(private val s: AgentService, private val name: String, private val
         val node = Screen.lastHit
         tapAt = SystemClock.uptimeMillis(); tapWasBox = t?.editable == true; tapped = null
         // "Messages has stopped" and the like is not part of the job.
-        if (Screen.isCrash(node?.win)) return
+        if (Screen.blocked) return
         val z = s.size()
         if (t == null) { add(Step(Kind.TAP).apply { target = Target().apply { app = Screen.frontApp(s); spot = true; x = a.x / z.x; y = a.y / z.y } }); return }
         if (t.app == "com.android.systemui") { bars[t.id]?.let { k -> add(Step(Kind.KEY).apply { text = k }); return } }
@@ -167,6 +174,7 @@ class Teacher(private val s: AgentService, private val name: String, private val
             n.info.performAction(if (on) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             return
         }
+        if (Screen.blocked) { Screen.lastHit?.takeIf { Screen.isCrash(it.win) }?.info?.performAction(AccessibilityNodeInfo.ACTION_CLICK); return }
         val last = steps.lastOrNull() ?: return
         if (last.kind == Kind.KEY) { s.key(last.text); return }
         val n = Screen.lastHit ?: return
@@ -270,12 +278,12 @@ class Teacher(private val s: AgentService, private val name: String, private val
         val was = keys; keys = k != null
         if (keys && lifted) work.post(::lower)
         if (was && !keys) work.postDelayed({
-            if (over || Screen.crashed(s)) return@postDelayed
+            if (over) return@postDelayed
             if (box == null && SystemClock.uptimeMillis() - tapAt > 900) { val t = tapped; unreported(); if (t != null) steps.lastOrNull()?.takeIf { it.kind == Kind.TYPE && it.target === t.target }?.let { box = Box(t.node, it) } }
             val b = box
             // The keyboard went away although nothing else was tapped.
-            if (!over && b != null && SystemClock.uptimeMillis() - tapAt > 900 && steps.lastOrNull() === b.step)
-                Overlay.show(s, "Did you press Enter?", "The keyboard closed. Did you press its Enter, Search or Go key?", "Yes", "No") { if (it == 0) work.post { closeBox(); b.step.holds = true; add(Step(Kind.KEY).apply { text = "Enter"; target = b.step.target?.copy() }) } }
+            if (!over && b != null && SystemClock.uptimeMillis() - tapAt > 900 && steps.lastOrNull() === b.step && !Screen.crashed(s))
+                question = Overlay.show(s, "Did you press Enter?", "The keyboard closed. Did you press its Enter, Search or Go key?", "Yes", "No") { if (it == 0) work.post { closeBox(); b.step.holds = true; add(Step(Kind.KEY).apply { text = "Enter"; target = b.step.target?.copy() }) } }
         }, 500)
     }
 }

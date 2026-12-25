@@ -208,7 +208,9 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
         }
     }
 
-    static async Task ClickStep(Target t, Step s, int turn, int wait, bool rest, Place? place, Memory mem, CancellationToken ct)
+    static Task ClickStep(Target t, Step s, int turn, int wait, bool rest, Place? place, Memory mem, CancellationToken ct) => Ui.WhenFree(() => ClickOnce(t, s, turn, wait, rest, place, mem, ct), ct);
+
+    static async Task ClickOnce(Target t, Step s, int turn, int wait, bool rest, Place? place, Memory mem, CancellationToken ct)
     {
         var (el, win) = await Ui.Find(t, s.Follow, turn, wait, ct, place);
         // Two quick clicks on one spot count as a double click, which opens a row instead of choosing it.
@@ -279,7 +281,7 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
             if (box && el != null && await Emptied(s, t, el, mem, ct)) { await Ui.Loaded(ct); (el, win) = await Ui.Find(t, s.Follow, turn, wait, ct, place); }
             if (el != null && box) { before = Ui.Value(el) ?? ""; await Ui.ClickInto(el, win, ct); }
             // A cell that was just clicked stays as it is: a second click would open it, and Excel would add to the old text instead of replacing it.
-            else if (el != null && !(clicked && Native.GetForegroundWindow() == win && Native.LastSet == Ui.Centre(el))) { Ui.ClickOn(el, win); await Task.Delay(120, ct); }
+            else if (el != null && !(clicked && Native.GetForegroundWindow() == win && Native.LastSet == Ui.Centre(el))) { await Ui.WhenFree(() => { Ui.ClickOn(el, win); return Task.CompletedTask; }, ct); await Task.Delay(120, ct); }
         }
         else if (t != null) await InFront(t, wait, ct);
         bool soft = t != null && ChatApps.Contains(t.Process);

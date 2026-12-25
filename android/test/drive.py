@@ -7,8 +7,8 @@ OUT = os.environ.get("OUT", "phone-test"); os.makedirs(OUT, exist_ok=True)
 PKG = "app.phoneagent"; results = []; APK = sys.argv[1] if len(sys.argv) > 1 else "app-check.apk"
 PARTS = {"forms": ["sees_the_screen", "repeats_a_form", "starts_from", "takes_a_shared", "compose_form", "repeats_on_a_web_page", "carries_out", "reaches_the_ai", "shows_its_pages", "is_set_up", "the_published"],
          "lists": ["approves_a_list", "learns_from_two", "presses_every", "stops_at_once", "waits_while", "ignores_a_crash"],
-         "apps": ["modern_list", "compose_list", "repeats_in_chrome", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text", "types_a_text"]}
-only = PARTS.get(os.environ.get("PART", ""), [])
+         "apps": ["modern_list", "compose_list", "repeats_in_chrome", "waits_for_messages", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text", "types_a_text"]}
+only = PARTS.get(os.environ.get("PART", ""), [os.environ["PART"]] if os.environ.get("PART") else [])
 
 def adb(*a, timeout=60):
     r = subprocess.run(["adb", *a], capture_output=True, timeout=timeout)
@@ -95,7 +95,12 @@ def shot(name):
     if data[:4] == b"\x89PNG": open(f"{OUT}/{SDK}-{name}.png", "wb").write(data)
 
 def page(name):
-    call("open", name); time.sleep(1.5); wait("the practice page", lambda: find("Practice") or find("Order 101") or find("Full name"), 20)
+    for i in range(3):
+        call("open", name); time.sleep(1.5)
+        try: return wait("the practice page", lambda: find("Practice") or find("Order 101") or find("Full name"), 20 if i == 2 else 7)
+        except AssertionError:
+            # Another app that was still opening may have come in front of it.
+            if i == 2: raise
 def teach(name, second=False):
     if not second: call("teach", name)
     wait("the strip", lambda: find("Done", own=True), 15); time.sleep(0.6)
@@ -343,20 +348,52 @@ def types_a_text_that_got_lost():
     page("Form"); call("lost", "Ravi Kumar", "See you at the station"); time.sleep(3); wait("the end", lambda: not state()["busy"], 60); shot("typed")
     was_sent("See you at the station")
 
+def some_app_stops(other=False):
+    """Another app stops in the background, like after a real fault, and the phone says so. Newer phones say it only once in a while about the same app."""
+    sh("am start -a android.settings.SETTINGS" if other and SDK >= 26 else f"am start -n app.samples/.MainActivity --es page {'crash' if SDK < 26 else 'stay'}"); time.sleep(3); page("Form")
+    def stop():
+        if SDK >= 26: sh(f"am crash {'com.android.settings' if other else 'app.samples'}")
+        end = time.time() + 20
+        while not stopped(): assert time.time() < end, "no message came up"; time.sleep(0.5)
+    return stop
+def stopped(): return next((w for w in windows() if w["app"] == "android" and any("stopp" in x["text"] for x in w["nodes"])), None)
+
 @test
 def ignores_a_crash_message():
-    """Another app may stop while the owner shows a job. Closing that message is not part of the job."""
-    if SDK < 26: return say("      this phone has no command that makes an app stop")
-    sh("am start -n app.samples/.MainActivity --es page stay"); time.sleep(3)
+    """Closing "Samples has stopped" is not part of the job that is being shown, and while a job runs, the app closes it by itself."""
+    if SDK < 23: return say("      no app on this phone can be made to stop")
     sh("settings put global hide_error_dialogs 0"); sh("settings put global show_first_crash_dialog 1")
     try:
-        page("Form"); teach("Crash"); fill("Full name", "Asha Rao"); sh("am crash app.samples"); end = time.time() + 8
-        while not find("Close app") and time.time() < end: time.sleep(0.5)
-        if not find("Close app"): tap("Cancel", own=True); return say("      no message came up")
-        time.sleep(1.5); shot("crash"); assert not find("Did you press Enter?", own=True), "asks about Enter"
-        tap("Close app"); fill("City", "Pune"); tap("Save order"); done(); got = steps("Crash"); say("      steps: " + "; ".join(got))
-        assert not any("app" in s for s in got) and any("City" in s for s in got) and any("Save order" in s for s in got), got
+        stop = some_app_stops(); teach("Crash"); fill("Full name", "Asha Rao"); stop(); time.sleep(1.5); shot("crash")
+        assert not find("Did you press Enter?", own=True), "asks about Enter"
+        w, h = size(); b = find("Close app") or find("OK"); say(f"      closed with {b['name'] if b else 'a tap beside it'}"); touch(*(centre(b) if b else (w // 2, int(h * 0.93)))); time.sleep(1.5)
+        assert not stopped(), "the message is still there"
+        fill("City", "Pune"); hide_keyboard(); tap("Save order"); done(); got = steps("Crash"); say("      steps: " + "; ".join(got))
+        assert not any("app" in s or " OK " in s or s.startswith("TAP  [") for s in got) and any("City" in s for s in got) and any("Save order" in s for s in got), got
+        call("rows", "Crash", "Ravi Kumar, Chennai"); stop = some_app_stops(True); stop(); shot("crash-again"); call("run", "Crash", "2"); a = finish()
+        if SDK >= 24: assert not stopped(), "the app left the message there" # before that, it can press the buttons under it
+        equal(practice()[-1:], ["Ravi Kumar, Chennai, Small, plain"], f"orders ({a})")
     finally: sh("settings put global hide_error_dialogs 1")
+
+@test
+def waits_for_messages_that_pop_up():
+    """A message of a chat app that pops up over the list must not get the taps meant for the list."""
+    if SDK < 24: return say("      before Android 7 the app always presses the buttons without a finger, so nothing can get in the way")
+    if SDK >= 33: sh("pm grant app.samples android.permission.POST_NOTIFICATIONS")
+    pop = lambda more="": sh("am broadcast -f 0x10000000 -n app.samples/.Pop" + more)
+    # From Android 15 on, a phone shows no messages in the first two minutes after it was started.
+    if SDK >= 35: time.sleep(max(0, 220 - float(sh("cat /proc/uptime").split()[0])))
+    # Finished rows leave this list, so the next one is always right under the message.
+    sample("recycler,leave", "Pack"); teach("Busy"); tap("Pack"); time.sleep(1.2); done(); call("change", "Busy", '{"untilDone":true,"checkFirst":false}')
+    over = threading.Event(); count = [1]
+    def chatter():
+        while not over.wait(9): pop(); count[0] += 1
+    # Usually the app presses buttons without a finger. A real tap goes to whatever lies on top.
+    call("set", '{"fingerTaps":true}'); pop(); time.sleep(1); t = threading.Thread(target=chatter, daemon=True); t.start()
+    try: call("run", "Busy", "2"); time.sleep(2.5); shot("pop-up"); a = finish(280)
+    finally: over.set(); t.join(); call("set", '{"fingerTaps":false}'); pop(" --ez off true"); time.sleep(1.5)
+    log = call("log"); waited = log.count("no longer covered"); say(f"      {count[0]} messages popped up, waited {waited} times, tapped again {log.count('took my tap')} times"); assert waited, "none of them was in the way"
+    equal(sampled(), [f"pack {n}" for n in range(301, 331)], f"done in the sample app ({a})")
 
 @test
 def stops_at_once():
@@ -385,6 +422,7 @@ def sample_list(name, p, button, verb, numbers, leave):
     if not leave: say("      steps: " + "; ".join(steps(name)))
     call("change", name, '{"untilDone":true,"checkFirst":false}'); call("spy", "on"); call("run", name, "2"); a = finish(260); heard = call("spy").split("\n")
     equal(sampled(), [f"{verb} {n}" for n in numbers], f"done in the sample app ({a})")
+    assert any(" app.samples " in l for l in heard), "heard nothing of what the sample app did"
     at = sample_times()[2:]; each = sorted(b - a for a, b in zip(at, at[1:]))[len(at) // 2]; say(f"      {each:.1f} s for each item")
     if each > 1.6:
         # What kept it waiting? Show what the phone reported between two items.
@@ -412,6 +450,22 @@ def compose_form():
     tap("Save customer"); time.sleep(1.2); done(); say("      steps: " + "; ".join(steps("Compose form")))
     call("rows", "Compose form", "Ravi Kumar, Pune\nMeena Iyer, Chennai\nJohn Paul, Kochi"); sample("form", "Save customer"); call("run", "Compose form", "2"); finish()
     equal(sampled(), ["save Ravi Kumar, Pune", "save Meena Iyer, Chennai", "save John Paul, Kochi"], "saved in the sample app")
+
+@test
+def again_and_again():
+    """Only with the part "again": shows the same job over and over, to catch what goes wrong once in a while."""
+    if only != ["again"]: return
+    end = time.time() + 960; i = bad = 0
+    while time.time() < end:
+        i += 1; adb("logcat", "-c")
+        try:
+            sample("form", "Save customer"); teach(f"Again {i}"); tap("Full name"); type_text("Asha Rao"); tap("City"); type_text("Hyderabad"); hide_keyboard()
+            tap("Save customer"); time.sleep(1.2 if i % 2 else 0.4); done(); got = steps(f"Again {i}"); assert sum("Save customer" in s for s in got) == 1, got; equal(sampled(), ["save Asha Rao, Hyderabad"])
+        except Exception as e:
+            bad += 1; say(f"      {i}: {type(e).__name__} {e}"); shot(f"again-{i}"); open(f"{OUT}/again-{i}.txt", "w", encoding="utf-8").write(adb("logcat", "-d", timeout=60))
+            for b in ("No", "Cancel"):
+                if find(b, own=True): tap(b, own=True)
+    say(f"      shown {i} times, {bad} went wrong"); assert not bad
 
 class Fake(BaseHTTPRequestHandler):
     """A stand-in for the AI service."""
@@ -535,6 +589,10 @@ def sees_other_apps():
         time.sleep(12)
         if i: adb("install", "-r", "-g", APK, timeout=180); wait("the accessibility service", lambda: state()["service"], 40)
 
+def closed_by_the_phone(since):
+    """A phone that has just started may end an app in use, such as Chrome when Google's own services start again."""
+    return re.search(r"Killing \d+:(com\.android\.chrome|app\.samples)\S* \(adj 0\): depends on .{0,90}", sh(f"logcat -d -T '{since}' ActivityManager:I '*:S'"))
+
 def main():
     failed = 0
     try: ready()
@@ -542,16 +600,21 @@ def main():
     for t in tests:
         name = t.__name__.replace("_", " ")
         if only and not any(o in t.__name__ for o in only): continue
-        start = time.time()
-        try: t(); say(f"PASS {name} ({time.time() - start:.0f} s)")
-        except Exception as e:
-            failed += 1; say(f"FAIL {name} ({time.time() - start:.0f} s)\n      {type(e).__name__}: {str(e)[:1500]}")
-            try: shot("fail-" + t.__name__[:24]); say("      log: " + " / ".join(call("log").split("\n")[:6]))
-            except Exception as x: say(f"      {x}")
-            try:
-                for b in ("Stop", "Cancel"):
-                    if find(b, own=True): tap(b, own=True)
-            except Exception: pass
+        for again in (True, False):
+            start = time.time(); since = sh("date '+%m-%d %H:%M:%S.000'").strip()
+            try: t(); say(f"PASS {name} ({time.time() - start:.0f} s)"); break
+            except Exception as e:
+                gone = again and closed_by_the_phone(since)
+                if not gone: failed += 1
+                say(f"{'STOPPED' if gone else 'FAIL'} {name} ({time.time() - start:.0f} s)\n      {type(e).__name__}: {str(e)[:1500]}")
+                try: shot("fail-" + t.__name__[:24]); say("      log: " + " / ".join(call("log").split("\n")[:6]))
+                except Exception as x: say(f"      {x}")
+                try:
+                    for b in ("Stop", "Cancel"):
+                        if find(b, own=True): tap(b, own=True)
+                except Exception: pass
+                if not gone: break
+                say(f"      once more, because the phone itself closed the app: {gone[0]}"); time.sleep(10)
     open(f"{OUT}/logcat.txt", "w", encoding="utf-8").write(adb("logcat", "-d", timeout=60))
     say(f"{failed} FAILED" if failed else "ALL PASSED"); return 1 if failed else 0
 

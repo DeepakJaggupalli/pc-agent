@@ -75,7 +75,7 @@ Anything else, such as "find three demo courses and compare them", uses Claude. 
 
 ## Safety and privacy
 
-- Stop at any time: **Ctrl+Alt+End** on the PC, the **Stop** button or a volume key on the phone. Both also wait while you use the mouse, keyboard or screen yourself.
+- Stop at any time: **Ctrl+Alt+End** on the PC, the **Stop** button or a volume key on the phone. Both also wait while you use the mouse, keyboard or screen yourself, and while a message has popped up over the button they want to press.
 - They ask before sending messages, and before the AI presses buttons such as Submit, Delete or Pay. You can change the words and switch this off. The "I'm busy" answer on the phone is sent without asking, so it is off until you switch it on.
 - On the phone, the AI may not use payment and banking apps unless you allow it.
 - Passwords are never recorded. The job stops and lets you type them.

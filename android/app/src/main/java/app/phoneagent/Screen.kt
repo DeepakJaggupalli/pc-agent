@@ -1,6 +1,9 @@
 package app.phoneagent
 
+import android.accessibilityservice.AccessibilityService
+import android.content.res.Resources
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
@@ -107,6 +110,7 @@ fun AccessibilityNodeInfo.renew(): Boolean = Screen.alone { refresh() }
 /** Reads what is on the screen through Android's accessibility tree. */
 object Screen {
     private const val APP = AccessibilityWindowInfo.TYPE_APPLICATION
+    private const val SYSTEM = AccessibilityWindowInfo.TYPE_SYSTEM
     private val turn = Any()
 
     /** Android 5 has one piece of memory for everyone who reads the screen. Two at the same time can make the whole phone restart, so there they take turns. */
@@ -166,7 +170,8 @@ object Screen {
 
     fun at(s: AgentService, x: Int, y: Int): Target? {
         lastHit = null
-        val w = windows(s, true).firstOrNull { it.box.contains(x, y) && (it.app != s.packageName || PracticeActivity.open) } ?: return null
+        val all = windows(s, true); blocked = all.any { isCrash(it) }
+        val w = all.firstOrNull { it.box.contains(x, y) && (it.app != s.packageName || PracticeActivity.open) } ?: return null
         val hit = hit(w.root, x, y)
         val t = if (hit == null) Target().apply { app = w.app; spot = true } else describe(w, whole(hit, w).also { lastHit = it })
         val size = s.size()
@@ -287,17 +292,49 @@ object Screen {
         return list.takeIf { t.listId != "" || isList(it) }
     }
 
-    /** Whether a window such as "Messages has stopped" is on the screen. */
-    fun crashed(s: AgentService) = windows(s, true).any { isCrash(it) }
-    fun isCrash(w: Win?) = w != null && w.app == "android" && w.all.any { it.id.startsWith("aerr_") }
+    // ---- things that pop up ----
+
+    /** Another app's window that would get a tap at this place, such as a message that popped up. [id]: the window that is meant. */
+    fun above(s: AgentService, x: Int, y: Int, id: Int): AccessibilityWindowInfo? = alone {
+        val all = try { s.windows } catch (e: RuntimeException) { emptyList() }
+        val own = all.firstOrNull { it.id == id }; val pkg = own?.root?.packageName; val bar = 56 * s.resources.displayMetrics.density; val high = s.size().y
+        if (own == null) null else all.firstOrNull { w ->
+            val r = Rect().also { w.getBoundsInScreen(it) }
+            // The bars at the edges are always there, and apps keep their buttons out of them.
+            val here = r.contains(x, y) && (r.height() > bar || r.top > 0 && r.bottom < high) && (Build.VERSION.SDK_INT < 33 || Region().also { w.getRegionInScreen(it) }.contains(x, y))
+            // A question of the phone itself, such as "Battery low", takes every tap, also beside it. 4 is a floating button of another helper.
+            w.layer > own.layer && (here && w.type in setOf(APP, SYSTEM, 4) || w.type == SYSTEM && w.isFocused) && w.root?.packageName.let { it != null && it != pkg && it != s.packageName }
+        }
+    }
+
+    /** While a window such as "Messages has stopped" was on the screen, nothing else could be touched. */
+    @Volatile var blocked = false; private set
+    fun crashed(s: AgentService) = alone { crashes(s).isNotEmpty() }
+    private fun crashes(s: AgentService): List<Pair<AccessibilityWindowInfo, Win>> = (try { s.windows } catch (e: RuntimeException) { emptyList() }).mapNotNull { x ->
+        val root = (if (x.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) null else x.root)?.takeIf { it.packageName?.toString() == "android" } ?: return@mapNotNull null
+        read(root, x).takeIf { isCrash(it) }?.let { x to it }
+    }
+    fun isCrash(w: Win?) = w != null && w.app == "android" && (w.all.any { it.id.startsWith("aerr_") } || hangs(w) != null)
+
+    /** How the phone says that an app stopped or hangs, in its own language. True for one that hangs and may come back. */
+    private fun hangs(w: Win): Boolean? {
+        val r = Resources.getSystem()
+        for (name in listOf("anr_activity_application", "anr_activity_process", "anr_application_process", "anr_process", "aerr_application", "aerr_application_repeated", "aerr_process", "aerr_process_repeated")) {
+            val id = r.getIdentifier(name, "string", "android"); if (id == 0) continue
+            val says = Regex(clean(r.getString(id)).split(Regex("%(\\d\\$)?s")).joinToString(".+") { Regex.escape(it) }, RegexOption.DOT_MATCHES_ALL)
+            if (w.all.any { says.matches(it.text) }) return name.startsWith("anr")
+        }
+        return null
+    }
 
     /** Closes a window such as "Messages has stopped", which would be in the way, and gives back what it said. */
     fun crash(s: AgentService): String? = alone { closeCrash(s) }
     private fun closeCrash(s: AgentService): String? {
-        for (x in try { s.windows } catch (e: RuntimeException) { return null }) {
-            val root = (if (x.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) null else x.root)?.takeIf { it.packageName?.toString() == "android" } ?: continue
-            val all = read(root, x).all; val b = all.firstOrNull { it.id == "aerr_wait" } ?: all.firstOrNull { it.id == "aerr_close" } ?: continue
-            if (b.info.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return all.firstOrNull { it.text != "" }?.text ?: "An app stopped"
+        for ((x, w) in crashes(s)) {
+            fun button(id: String) = w.all.firstOrNull { it.id == id }?.info
+            // Android 5 and 6 have the plain buttons OK and Wait. Android 8.1 may show none at all, and Back closes it.
+            val b = button("aerr_wait") ?: button("aerr_close") ?: button(if (hangs(w) == true) "button2" else "button1")
+            if (if (b != null) b.performAction(AccessibilityNodeInfo.ACTION_CLICK) else x.isFocused && s.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) return w.all.firstOrNull { it.text != "" }?.text ?: "An app stopped"
         }
         return null
     }

@@ -16,7 +16,7 @@ public class TestWindow : Window
     {
         _log = log;
         Left = 170; Top = 0; Width = 640; Height = 560; WindowStartupLocation = WindowStartupLocation.Manual;
-        if (mode is "form" or "practice") Form(mode == "practice"); else if (mode == "teams") Teams(); else if (mode == "popup") Popup(); else List(mode);
+        if (mode is "form" or "practice") Form(mode == "practice"); else if (mode == "teams") Teams(); else if (mode == "popup") Popup(); else if (mode.StartsWith("message")) Message(mode.Split(' ')); else List(mode);
     }
 
     static T Named<T>(T c, string name, string id = "") where T : FrameworkElement
@@ -66,6 +66,15 @@ public class TestWindow : Window
         foreach (var t in new[] { "Microsoft Teams", "Asha Rao", "Are you free now?" }) p.Children.Add(new TextBlock { Text = t });
         p.Children.Add(Named(new Button { Content = "Dismiss" }, "Dismiss"));
         Content = p;
+    }
+
+    /// <summary>Lies over everything for some seconds, like the messages of chat apps. The mode also says where.</summary>
+    void Message(string[] at)
+    {
+        Title = "New message"; Width = 360; Height = 110; Left = double.Parse(at[1]); Top = double.Parse(at[2]);
+        WindowStyle = WindowStyle.None; Topmost = true; ShowActivated = false; ShowInTaskbar = false;
+        var open = Named(new Button { Content = "Meena Iyer: are you coming?" }, "Open message"); open.Click += (_, _) => Note("OPENED"); Content = open;
+        var gone = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) }; gone.Tick += (_, _) => Close(); gone.Start();
     }
 
     /// <summary>A stand-in for Teams with the same control names, so nothing is sent to anybody.</summary>

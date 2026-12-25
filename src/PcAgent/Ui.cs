@@ -9,6 +9,8 @@ namespace PcAgent;
 
 public class NoMoreItems : Exception { public NoMoreItems() : base("There are no more items in the list.") { } }
 public class NotFound(string what) : Exception($"I could not find {what}.");
+/// <summary>A window of another program lies over the place to click. Nothing was clicked.</summary>
+public class Covering(string window, string what) : InvalidOperationException($"Another window (\"{window}\") is covering \"{what}\".");
 
 /// <summary>Reads and finds controls in any window through Windows' accessibility names.</summary>
 public static partial class Ui
@@ -242,7 +244,7 @@ public static partial class Ui
     {
         for (int n = 0; ; n++)
         {
-            ClickOn(el, window);
+            await WhenFree(() => { ClickOn(el, window); return Task.CompletedTask; }, ct);
             for (int i = 0; i < 8; i++) { await Task.Delay(60, ct); if (CursorIn(el) != false) return; }
             // Now and then a click does not arrive. Then put the cursor there without the mouse.
             Try(() => { el.Focus(); return 0; }, 0);
@@ -275,8 +277,20 @@ public static partial class Ui
     {
         Clear(x, y);
         var hit = Top(x, y);
-        if (hit != window && Native.Pid(hit) != Native.Pid(window))
-            throw new InvalidOperationException($"Another window (\"{Native.Title(hit)}\") is covering \"{what}\".");
+        if (hit != window && Native.Pid(hit) != Native.Pid(window)) throw new Covering(Native.Title(hit), what);
         Native.Click(x, y, right, count);
+    }
+
+    /// <summary>Does something that clicks. When a message of another program has popped up over the place, it waits until that has gone.</summary>
+    public static async Task WhenFree(Func<Task> click, CancellationToken ct)
+    {
+        bool told = false;
+        for (var from = Environment.TickCount64; ;)
+        {
+            try { await click(); if (told) Engine.Status("Carrying on"); return; }
+            catch (Covering) when (Environment.TickCount64 - from < 25_000) { }
+            if (!told) { told = true; Engine.Status("Waiting until a message has gone"); }
+            await Task.Delay(400, ct);
+        }
     }
 }

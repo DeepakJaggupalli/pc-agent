@@ -19,6 +19,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import androidx.annotation.RequiresApi
 import java.util.concurrent.CountDownLatch
@@ -56,6 +57,10 @@ class AgentService : AccessibilityService() {
     override fun onInterrupt() {}
 
     @Volatile private var users = 0
+    /** When each window last told about a press or a change. */
+    private val heard = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+    /** When something last lay over a place to tap. */
+    @Volatile private var covered = 0L
     /** Follows what happens on the screen. Only needed while a job runs or is being shown. */
     @Synchronized fun alert(on: Boolean) { users = maxOf(0, users + if (on) 1 else -1); tune() }
 
@@ -65,7 +70,8 @@ class AgentService : AccessibilityService() {
      */
     @Synchronized fun tune() {
         val i = serviceInfo ?: return
-        if (Build.VERSION.SDK_INT >= 30) i.packageNames = if (users > 0) null else arrayOf(packageName)
+        // Android 11 never forgets a list it was given once.
+        if (Build.VERSION.SDK_INT >= 31) i.packageNames = if (users > 0) null else arrayOf(packageName)
         val keys = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         i.flags = if (users > 0 && Store.prefs.volumeStops) i.flags or keys else i.flags and keys.inv()
         serviceInfo = i
@@ -74,6 +80,8 @@ class AgentService : AccessibilityService() {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         if (users == 0) return
         spy?.invoke(e)
+        // By window and not by app: what pops up counts as the app that sent it.
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOWS_CHANGED) { if (heard.size > 300) heard.clear(); heard[e.windowId] = SystemClock.uptimeMillis() }
         when (e.eventType) {
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED, AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (e.packageName != packageName || PracticeActivity.open) lastChange = SystemClock.uptimeMillis()
         }
@@ -113,7 +121,47 @@ class AgentService : AccessibilityService() {
         return false
     }
 
-    fun press(n: Node, hold: Boolean = false) {
+    /** Waits until nothing lies over the place to tap. A message that pops up there would get the tap. False when it was free at once. */
+    fun makeRoom(x: Int, y: Int, window: Int, what: String): Boolean {
+        val from = SystemClock.uptimeMillis(); val was = Engine.status; var waited = false
+        while (Screen.above(this, x, y, window) != null) {
+            covered = SystemClock.uptimeMillis()
+            val said = Screen.crash(this)
+            if (said != null) Store.log("I closed a message that was in the way: $said")
+            else if (SystemClock.uptimeMillis() - from > 30_000) throw Stuck("Something lies over $what. Move it away, then tap \"Try again\".")
+            if (!waited) { waited = true; Engine.status("Waiting until a message has gone") }
+            Engine.sleep(300)
+        }
+        // While it slides away, it still takes taps.
+        if (waited) { Engine.sleep(600); Engine.status(was); Store.log("I waited until a message no longer covered $what") }
+        return waited
+    }
+
+    /**
+     * Whether a message that popped up at that very moment took the tap away. Android tells about it a little late, so this looks after the tap.
+     * It counts only when the window showed no press and no change at all since [at] and nothing else opened, so nothing is done twice.
+     * [front]: the window that was in front before.
+     */
+    fun taken(x: Int, y: Int, window: Int, front: Int?, at: Long, what: String, spot: Boolean = false): Boolean {
+        fun noticed() = (heard[window] ?: 0L) >= at
+        fun left() = inFront().let { it != null && it != front }
+        val end = SystemClock.uptimeMillis() + if (spot) 500 else 1000
+        while (true) {
+            if (noticed()) return false
+            val over = Screen.above(this, x, y, window)
+            if (over != null && !(over.type == AccessibilityWindowInfo.TYPE_APPLICATION && over.isActive)) break
+            if (left()) return false
+            // Or a message that was just sliding away.
+            if (SystemClock.uptimeMillis() > end) { if (spot || at - covered > 2500) return false; break }
+            Engine.sleep(80)
+        }
+        covered = 0L; makeRoom(x, y, window, what); Engine.sleep(300)
+        return !noticed() && !left()
+    }
+    fun inFront(): Int? = Screen.alone { rootInActiveWindow?.windowId }
+
+    /** [sure]: checks after a wait that it is still the right one. */
+    fun press(n: Node, hold: Boolean = false, sure: () -> Unit = {}) {
         // Some pages use a button again for something else.
         if (!n.info.renew() || n.text != "" && !n.editable && !n.picker && !Next.same(listOf(n.text), listOf(clean(n.info.text)))) throw Gone("\"${short(n.name, 50)}\"")
         if (!n.info.isEnabled) throw Stuck("\"${short(n.name, 50)}\" is greyed out.")
@@ -127,11 +175,20 @@ class AgentService : AccessibilityService() {
                 a = c.up
             }
         }
-        // Wait until it stops moving, or the tap lands beside it.
         val b = android.graphics.Rect().also { n.info.getBoundsInScreen(it) }; val was = android.graphics.Rect()
-        for (i in 0..15) { was.set(b); Thread.sleep(80); if (!n.info.renew()) throw Gone("\"${short(n.name, 50)}\""); n.info.getBoundsInScreen(b); if (was == b) break }
-        if (b.isEmpty) throw Stuck("I could not tap \"${short(n.name, 50)}\".")
-        if (!tapAt(b.exactCenterX(), b.exactCenterY(), hold)) throw if (cancelled) Refused("\"${short(n.name, 50)}\"") else Stuck("I could not tap \"${short(n.name, 50)}\".")
+        while (true) {
+            // Wait until it stops moving, or the tap lands beside it.
+            for (i in 0..15) { was.set(b); Thread.sleep(80); if (!n.info.renew()) throw Gone("\"${short(n.name, 50)}\""); n.info.getBoundsInScreen(b); if (was == b) break }
+            if (b.isEmpty) throw Stuck("I could not tap \"${short(n.name, 50)}\".")
+            val x = b.centerX(); val y = b.centerY(); val window = n.info.windowId; val what = "\"${short(n.name, 50)}\""
+            if (!makeRoom(x, y, window, what)) {
+                val front = inFront(); val at = SystemClock.uptimeMillis()
+                if (!tapAt(b.exactCenterX(), b.exactCenterY(), hold)) throw if (cancelled) Refused(what) else Stuck("I could not tap $what.")
+                if (!taken(x, y, window, front, at, what)) return
+                Store.log("A message took my tap on $what, so I tap it again")
+            }
+            sure()
+        }
     }
 
     /** Puts text into a box, replacing what it holds. */

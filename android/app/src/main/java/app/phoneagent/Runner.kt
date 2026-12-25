@@ -203,14 +203,19 @@ class Runner(private val s: AgentService) {
         val hold = st.kind == Kind.HOLD
         if (t.spot) {
             inFront(t); if (rest) Engine.sleep(700); stillFilled(mem, turn)
-            val z = s.size(); if (!s.tapAt(t.x * z.x, t.y * z.y, hold)) throw if (s.cancelled) Refused("that spot") else Stuck("I could not tap that spot. This needs Android 7 or newer.")
+            val z = s.size(); val x = (t.x * z.x).toInt(); val y = (t.y * z.y).toInt()
+            val front = s.inFront(); val window = front ?: -1; s.makeRoom(x, y, window, "that spot")
+            val at = SystemClock.uptimeMillis()
+            if (!s.tapAt(t.x * z.x, t.y * z.y, hold)) throw if (s.cancelled) Refused("that spot") else Stuck("I could not tap that spot. This needs Android 7 or newer.")
+            // Apps with bare spots may not tell what they do, so here the owner has to look.
+            if (s.taken(x, y, window, front, at, "that spot", true)) throw Stuck("A message popped up just when I tapped that spot, so the tap may have got lost.")
             return
         }
         val found = finder.find(t, st.follow, turn, place)
         if (rest) Engine.sleep(700)
         val option = mem.opened; val picker = t.cls == "Spinner"
         if (submits(st) && option == null) stillFilled(mem, turn)
-        val n = again(found, { finder.find(t, st.follow, turn, place) }) { s.press(it, hold) }
+        val n = again(found, { finder.find(t, st.follow, turn, place) }) { s.press(it, hold) { finder.sure(it) } }
         if (option != null && !t.editable && t.cls != "Button") mem.boxes += Filled(option.step, option.target, option.place, option.node, t.name, option.before)
         mem.opened = if (picker) Filled(st, t, place, n, "", value(n, t).orEmpty()) else null
     }
