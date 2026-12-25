@@ -16,7 +16,7 @@ public class TestWindow : Window
     {
         _log = log;
         Left = 170; Top = 0; Width = 640; Height = 560; WindowStartupLocation = WindowStartupLocation.Manual;
-        if (mode is "form" or "practice") Form(mode == "practice"); else if (mode == "teams") Teams(); else if (mode == "popup") Popup(); else List(mode == "vanish");
+        if (mode is "form" or "practice") Form(mode == "practice"); else if (mode == "teams") Teams(); else if (mode == "popup") Popup(); else List(mode);
     }
 
     static T Named<T>(T c, string name, string id = "") where T : FrameworkElement
@@ -41,7 +41,7 @@ public class TestWindow : Window
         Content = p;
     }
 
-    void List(bool vanish)
+    void List(string mode)
     {
         Title = "Task list";
         var list = Named(new ListBox(), "Invoices", "invoices");
@@ -52,7 +52,7 @@ public class TestWindow : Window
             var b = Named(new Button { Content = "Approve" }, "Approve");
             row.Children.Add(new TextBlock { Text = name, Width = 200, VerticalAlignment = VerticalAlignment.Center }); row.Children.Add(b);
             var item = Named(new ListBoxItem { Content = row }, name);
-            b.Click += (_, _) => { Note(name); if (vanish) list.Items.Remove(item); else b.Content = "Approved"; };
+            b.Click += async (_, _) => { Note(name); if (mode == "list") { b.Content = "Approved"; return; } if (mode == "slow") await Task.Delay(1200); list.Items.Remove(item); };
             list.Items.Add(item);
         }
         Content = list;

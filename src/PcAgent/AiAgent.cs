@@ -228,7 +228,7 @@ public class AiAgent(IAsk ask, TeamsBot teams, Func<string, CancellationToken, T
                     await GateWindow(win, $"Type \"{Short(text, 200)}\"");
                     if (enter && Store.S.AskBeforeSending && SendsMessages(win) && !item.Name.Contains("search", StringComparison.OrdinalIgnoreCase)) await Gate($"Send \"{Short(text, 500)}\" in {Short(Native.Title(win), 60)}.");
                     Remember(el, win, StepKind.Type, text, a.Bool("replace", true));
-                    Ui.ClickOn(el, win); await Task.Delay(120, ct);
+                    if (item.Type is ControlType.Edit or ControlType.ComboBox or ControlType.Spinner) await Ui.ClickInto(el, win, ct); else { Ui.ClickOn(el, win); await Task.Delay(120, ct); }
                     if (a.Bool("replace", true) && item.Type is ControlType.Edit or ControlType.ComboBox) Native.Press("Ctrl+A");
                     front = win;
                 }
@@ -274,6 +274,7 @@ public class AiAgent(IAsk ask, TeamsBot teams, Func<string, CancellationToken, T
                 Launcher.Open(what);
                 for (int i = 0; i < 16; i++) { await Task.Delay(500, ct); if (Front() != front && i > 2) break; }
                 await Task.Delay(800, ct);
+                await Ui.Loaded(ct);
                 return Read(Front(), true);
             }
 
@@ -351,6 +352,7 @@ public class AiAgent(IAsk ask, TeamsBot teams, Func<string, CancellationToken, T
     async Task<string> After(CancellationToken ct)
     {
         await Task.Delay(900, ct);
+        await Ui.Loaded(ct);
         return Read(Front(), false);
     }
 

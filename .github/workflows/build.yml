@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [basics, learn, teams, ai, chrome, pages]
+        group: [basics, learn, teams, ai, chrome, pages, web, lists]
     steps:
       - uses: actions/setup-dotnet@v5
         with:

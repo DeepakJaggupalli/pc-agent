@@ -95,7 +95,9 @@ public sealed class Recorder : IDisposable
         {
             var key = e.Vk == 0x08 ? "Backspace" : Native.KeyName(e.Vk);
             if (key == null) return;
-            Add('K', (ctrl && !gr ? "Ctrl+" : "") + (alt && !gr ? "Alt+" : "") + (shift ? "Shift+" : "") + key);
+            // While typing, Esc closes a list of suggestions. The app closes those by itself, so there is nothing to learn.
+            bool list = key == "Esc" && Native.Windows().Any(h => h != win && Native.Pid(h) == Native.Pid(win) && Native.Title(h) == "" && Native.Class(h) == Native.Class(win));
+            Add(list ? 'P' : 'K', (ctrl && !gr ? "Ctrl+" : "") + (alt && !gr ? "Alt+" : "") + (shift ? "Shift+" : "") + key);
             return;
         }
         if (e.Vk == 0x08) { Add('B', ""); return; }
@@ -130,7 +132,8 @@ public sealed class Recorder : IDisposable
                 StartField();
                 if (_buf.Length > 0) _buf.Length--; else _dirty = true;
                 break;
-            case 'K':
+            case 'P' when _typing: _dirty = true; break;
+            case 'K' or 'P':
                 var s = Store.S;
                 if (SameChord(e.Text, s.StopKey) || SameChord(e.Text, s.OpenKey) || SameChord(e.Text, s.TalkKey)) return;
                 if (e.Text is "Ctrl+V" or "Shift+Insert" && !_copied)
@@ -195,7 +198,7 @@ public sealed class Recorder : IDisposable
             return;
         }
         bool box = t != null && t.Type is nameof(ControlType.Edit) or nameof(ControlType.ComboBox) or nameof(ControlType.Spinner);
-        bool replace = false;
+        bool replace = false, holds = false;
         if (box && field != null)
         {
             var now = Ui.Value(field);
@@ -204,12 +207,14 @@ public sealed class Recorder : IDisposable
                 if (now.Equals(text, StringComparison.OrdinalIgnoreCase)) { text = now; replace = true; }
                 else if (_dirty && now != "") { text = now; replace = true; }
                 else replace = now == "" || !now.Contains(text, StringComparison.OrdinalIgnoreCase);
+                // A date box shows only its own part of what was typed.
+                holds = text != "" && (now.Contains(text, StringComparison.OrdinalIgnoreCase) || t!.Type == nameof(ControlType.Spinner) && now != "" && text.Contains(now));
             }
         }
         if (text == "") return;
         if (Steps.LastOrDefault() is { Kind: StepKind.Click } c && box && c.Target != null && SameControl(c.Target, t!)) Steps.RemoveAt(Steps.Count - 1);
         while (replace && Steps.LastOrDefault() is { Kind: StepKind.Key, Text: "Ctrl+A" or "Delete" or "Backspace" }) Steps.RemoveAt(Steps.Count - 1);
-        Add(new Step { Kind = StepKind.Type, Text = text, Target = t, Replace = replace });
+        Add(new Step { Kind = StepKind.Type, Text = text, Target = t, Replace = replace, Holds = holds });
     }
 
     static bool SameControl(Target a, Target b) => a.Process == b.Process && a.Type == b.Type && a.AutomationId == b.AutomationId && (a.AutomationId != "" || a.Name == b.Name) && a.Index == b.Index;

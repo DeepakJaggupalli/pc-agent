@@ -25,7 +25,9 @@ public class ReplyWatcher
     bool _first = true, _listSeen;
     string _error = "";
 
-    static bool Watched(string name, bool group = false) => Store.S.WatchEveryone || Store.Data.Contacts.Any(c => c.Watch && (TeamsBot.Same(c.Name, name) || c.TeamsName != "" && TeamsBot.Same(c.TeamsName, name) || !group && TeamsBot.Fits(name, c.Name)));
+    static bool Watched(string name, bool group = false) => Store.S.WatchEveryone || Named(name, group);
+    /// <summary>One of the people the user asked to watch.</summary>
+    static bool Named(string name, bool group = false) => Store.Data.Contacts.Any(c => c.Watch && (TeamsBot.Same(c.Name, name) || c.TeamsName != "" && TeamsBot.Same(c.TeamsName, name) || !group && TeamsBot.Fits(name, c.Name)));
 
     public static void Watch(string name)
     {
@@ -36,17 +38,27 @@ public class ReplyWatcher
 
     public async Task Loop(CancellationToken ct)
     {
+        long next = 0;
         while (!ct.IsCancellationRequested)
         {
-            var took = Stopwatch.StartNew();
             try
             {
-                if (Store.S.WatchTeams) { await FromNotifications(); FromTeams(); }
+                if (Store.S.WatchTeams)
+                {
+                    FromPopups(); // a pop-up is gone after a few seconds, so look for one every second
+                    if (Environment.TickCount64 >= next)
+                    {
+                        next = Environment.TickCount64 + 15_000;
+                        var took = Stopwatch.StartNew();
+                        await FromNotifications(); FromTeams();
+                        // Reading a big chat window takes effort, so rest much longer than each look takes.
+                        next = Environment.TickCount64 + Math.Clamp(took.ElapsedMilliseconds * 12, 4000, 15000);
+                    }
+                }
                 _error = "";
             }
             catch (Exception e) when (e is not OperationCanceledException) { if (_error != e.Message) Store.Log("While watching for replies: " + e.Message); _error = e.Message; }
-            // Reading a big chat window takes effort, so rest much longer than each look takes.
-            await Task.Delay((int)Math.Clamp(took.ElapsedMilliseconds * 12, 4000, 15000), ct);
+            await Task.Delay(1000, ct);
         }
     }
 
@@ -65,9 +77,11 @@ public class ReplyWatcher
         _first = false;
     }
 
+    static bool AnyoneToWatch => Store.S.WatchEveryone || Store.Data.Contacts.Any(c => c.Watch);
+
     public void FromTeams()
     {
-        if (!Store.S.WatchEveryone && !Store.Data.Contacts.Any(c => c.Watch)) return;
+        if (!AnyoneToWatch) return;
         FromPopups();
         if (Engine.Busy) return; // a job may be using Teams right now
         var h = TeamsBot.Window();
@@ -95,7 +109,8 @@ public class ReplyWatcher
         if (chats.Count == 0) return;
         var open = TeamsBot.ChatIn(Native.Title(h));
         var now = chats.Where(c => c.Unread && Watched(c.Name, !c.Person) && !TeamsBot.Same(c.Name, open)).Select(c => c.Name).ToHashSet();
-        if (_listSeen) foreach (var name in now.Where(n => !_unread.Contains(n))) Raise(new Reply(name, "", TeamsApp, true));
+        // At the first look, tell only about people the user named: they may have answered while this app was closed.
+        foreach (var name in now.Where(n => _listSeen ? !_unread.Contains(n) : Named(n))) Raise(new Reply(name, "", TeamsApp, true));
         _unread.Clear(); _unread.UnionWith(now);
         _listSeen = true;
     }
@@ -103,17 +118,26 @@ public class ReplyWatcher
     /// <summary>Teams draws its own pop-ups: small windows of the same app that show the sender and the text.</summary>
     void FromPopups()
     {
+        if (!AnyoneToWatch) return;
         foreach (var h in Native.Windows())
         {
             Native.GetWindowRect(h, out var r);
             if (r.Right - r.Left is < 120 or > 700 || r.Bottom - r.Top is < 50 or > 500 || Native.IsIconic(h)) continue;
             var pid = Native.Pid(h);
             if (pid == Environment.ProcessId || !Native.ProcessName(pid).Equals(TeamsBot.ProcessName, StringComparison.OrdinalIgnoreCase) || Native.Title(h).Contains(" | ")) continue;
-            if (Ui.FromHandle(h) is not { } root) continue;
-            var words = Ui.Scan(root, ControlType.Text).Select(t => t.Name.Trim()).Where(t => t != "" && !Regex.IsMatch(t, "^(microsoft teams|(just )?now|reply|dismiss|close|send|type a .*)$", RegexOptions.IgnoreCase)).Distinct().ToList();
-            var from = words.FindIndex(w => w.Length < 80 && Watched(w));
-            if (from >= 0) Raise(new Reply(words[from], string.Join(" ", words.Skip(from + 1)), TeamsApp, true));
+            if (InPopup(h) is not { } seen) continue;
+            // The name can be there a moment before the text.
+            if (seen.Text == "") { Thread.Sleep(600); seen = InPopup(h) ?? seen; }
+            Raise(seen);
         }
+    }
+
+    static Reply? InPopup(nint h)
+    {
+        if (Ui.FromHandle(h) is not { } root) return null;
+        var words = Ui.Scan(root, ControlType.Text).Select(t => t.Name.Trim()).Where(t => t != "" && !Regex.IsMatch(t, "^(microsoft teams|(just )?now|reply|dismiss|close|send|type a .*)$", RegexOptions.IgnoreCase)).Distinct().ToList();
+        var from = words.FindIndex(w => w.Length < 80 && Watched(w));
+        return from < 0 ? null : new Reply(words[from], string.Join(" ", words.Skip(from + 1)), TeamsApp, true);
     }
 
     static bool SamePerson(string a, string b) => TeamsBot.Same(a, b) || TeamsBot.Fits(a, b) || TeamsBot.Fits(b, a);
@@ -130,6 +154,8 @@ public class ReplyWatcher
         _recent.RemoveAll(x => now - x.at > 90_000);
         if (_recent.Any(x => SamePerson(x.from, r.From) && (r.Text == "" || x.text == "" ? now - x.at < 25_000 : Alike(x.text, r.Text)))) return;
         _recent.Add((r.From, r.Text, now));
+        // Use the name the user gave this person.
+        if (r.CanReply && Store.Data.Contacts.FirstOrDefault(c => c.TeamsName != "" && TeamsBot.Same(c.TeamsName, r.From)) is { } known) r = r with { From = known.Name };
         Store.Log($"New message from {r.From} ({r.App})");
         Got?.Invoke(r);
     }

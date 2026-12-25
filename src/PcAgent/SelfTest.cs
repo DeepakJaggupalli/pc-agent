@@ -84,11 +84,16 @@ public static class SelfTest
     {
         for (int i = 0; i < 25; i++)
         {
-            var h = Native.Windows().FirstOrDefault(w => Native.Title(w).Contains(window));
-            var hits = h == 0 ? [] : Ui.Scan(Ui.FromHandle(h)!, type).Where(x => x.Name == name).ToList();
-            if (hits.Count > nth)
+            // Some boxes with suggestions call themselves a combo box.
+            ControlType[] types = type == ControlType.Edit ? [ControlType.Edit, ControlType.ComboBox] : [type];
+            var hits = Native.Windows().Where(w => window != "" ? Native.Title(w).Contains(window) : Native.ProcessName(Native.Pid(w)) == "chrome")
+                .Select(w => (w, all: Ui.Scan(Ui.FromHandle(w)!, types).Where(x => x.Name == name).ToList())).FirstOrDefault(x => x.all.Count > nth);
+            if (hits.w != 0)
             {
-                var (x, y) = Ui.Centre(hits[nth].El);
+                var (x, y) = Ui.Centre(hits.all[nth].El);
+                // A person closes a list of suggestions that hangs over the next box.
+                var top = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
+                if (top != hits.w && Native.Pid(top) == Native.Pid(hits.w)) { Native.Press("Esc"); await Task.Delay(400); }
                 Native.MoveTo(x, y); await Task.Delay(900);
                 Native.Click(x, y); await Task.Delay(450);
                 return;
@@ -163,6 +168,14 @@ public static class SelfTest
             var two = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
             var r = Learner.Build("Vanishing", one); Line("      " + Learner.Merge(r, two)); r.UntilNoMore = true;
             Is(r.Steps[0].Follow == Follow.SamePlace, $"should use the same place, not {r.Steps[0].Follow}");
+            await Hub.RunRoutine(r, r.Done);
+            Same("Invoice 1,Invoice 2,Invoice 3,Invoice 4,Invoice 5,Invoice 6", Read(log));
+        });
+
+        await Test("learn", "show once when finished rows disappear late", async () =>
+        {
+            var log = await Open("slow", "Task list");
+            var r = Learner.Build("Slow", await Lesson(() => UserClick("Task list", "Approve", ControlType.Button))); r.UntilNoMore = true;
             await Hub.RunRoutine(r, r.Done);
             Same("Invoice 1,Invoice 2,Invoice 3,Invoice 4,Invoice 5,Invoice 6", Read(log));
         });
@@ -278,6 +291,92 @@ public static class SelfTest
             Is(open > 0 && coveredNudged > 0, "a covered page should be readable after a nudge");
         });
 
+        await Test("web", "a page that empties its boxes late: they are filled in again", async () =>
+        {
+            using var site = new TestSite();
+            await Browse("ajax", "Quick entry");
+            var r = Learner.Build("Quick", await Lesson(async () =>
+            {
+                await UserClick("Quick entry", "Full name", ControlType.Edit); await UserTypes("Asha");
+                await UserClick("Quick entry", "Amount", ControlType.Edit); await UserTypes("10");
+                await UserClick("Quick entry", "Add entry", ControlType.Button);
+            }));
+            Learner.AddRows(r, "Bala\t20\nChitra\t30\nDev\t40");
+            await Hub.RunRoutine(r, r.Done); await Task.Delay(500);
+            Same("Asha/10 ; Bala/20 ; Chitra/30 ; Dev/40", site.Saved);
+        });
+
+        await Test("web", "a slow website with suggestions: nothing typed is lost", async () =>
+        {
+            using var site = new TestSite();
+            await Browse("customers", "Customers");
+            var r = Learner.Build("Customers", await Lesson(async () =>
+            {
+                await UserClick("Customers", "Full name", ControlType.Edit); await UserTypes("Asha");
+                await UserClick("Customers", "City", ControlType.ComboBox); await PickOption("Delhi");
+                await UserClick("Customers", "Amount", ControlType.Edit); await UserTypes("10");
+                await UserClick("Customers", "Add customer", ControlType.Button);
+            }));
+            Same("Full name,City,Amount", string.Join(",", r.Columns));
+            Learner.AddRows(r, "Bala\tDelhi\t20\nChitra\tChennai\t30\nDev\tPune\t40");
+            await Hub.RunRoutine(r, r.Done); await Task.Delay(500);
+            Same("Asha/Delhi/10 ; Bala/Delhi/20 ; Chitra/Chennai/30 ; Dev/Pune/40", site.Saved);
+        });
+
+        await Test("web", "dates in a web form", async () =>
+        {
+            using var site = new TestSite(slow: 300);
+            var h = await Browse("dates", "Leave requests");
+            var first = Ui.Scan(Ui.FromHandle(h)!, ControlType.Spinner).FirstOrDefault()?.Name ?? throw new Exception("no date box");
+            var r = Learner.Build("Leave", await Lesson(async () =>
+            {
+                await UserClick("Leave requests", first, ControlType.Spinner); await UserTypes("12252026");
+                await UserClick("Leave requests", "Reason", ControlType.Edit); await UserTypes("Christmas");
+                await UserClick("Leave requests", "Save", ControlType.Button);
+            }));
+            Line("      columns: " + string.Join(", ", r.Columns));
+            Learner.AddRows(r, "01152027\tPongal\n03222027\tHoli");
+            await Hub.RunRoutine(r, r.Done); await Task.Delay(500);
+            Same("2026-12-25/Christmas ; 2027-01-15/Pongal ; 2027-03-22/Holi", site.Saved);
+        });
+
+        foreach (var (page, what) in new[] { ("orders", "finished rows leave slowly"), ("ask", "each one asks to confirm"), ("stay", "finished rows stay"), ("cards", "boxes on a page instead of a table") })
+            await Test("lists", $"a slow web list shown once: {what}", async () =>
+            {
+                using var site = new TestSite(5);
+                var title = page == "cards" ? "Requests to approve" : "Orders to approve";
+                await Browse(page, title);
+                var r = Learner.Build("Approve", await Lesson(async () =>
+                {
+                    await UserClick(title, "Approve", ControlType.Button);
+                    if (page == "ask") await UserClick("", "OK", ControlType.Button);
+                }));
+                r.UntilNoMore = true;
+                await Hub.RunRoutine(r, r.Done); await Task.Delay(500);
+                Same("Order 1 ; Order 2 ; Order 3 ; Order 4 ; Order 5", site.Saved);
+            });
+
+        await Test("lists", "two browser windows come back in their places", async () =>
+        {
+            using var site = new TestSite();
+            var exe = Launcher.ChromePath() ?? throw new Exception("Chrome is not installed here");
+            var first = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "User Data");
+            Directory.CreateDirectory(first); File.WriteAllText(Path.Combine(first, "First Run"), "");
+            Process.Start(exe, ["--new-window", TestSite.Home + "one"]).Dispose(); var a = await Window("Page one"); Native.PutAt(a, 40, 30, 640, 480, false);
+            Process.Start(exe, ["--new-window", TestSite.Home + "two"]).Dispose(); var b = await Window("Page two"); Native.PutAt(b, 720, 120, 660, 500, false);
+            await Task.Delay(1500);
+            var items = Workspace.Capture().Where(i => i.Process == "chrome").ToList();
+            foreach (var i in items) Line($"      saved {i.Name} = {i.Open}");
+            foreach (var w in new[] { a, b }) Ui.FromHandle(w)!.Patterns.Window.Pattern.Close();
+            await Task.Delay(2500);
+            var t = Stopwatch.StartNew();
+            await Engine.Run("test", ct => Workspace.Restore(items, ct));
+            string Where(string title) { var w = Native.Windows().FirstOrDefault(x => Native.Title(x).Contains(title)); var p = Native.Place(w); return w == 0 ? "missing" : $"{p.x},{p.y},{p.w},{p.h}"; }
+            Line($"      took {t.Elapsed.TotalSeconds:0.0}s");
+            Same("40,30,640,480 and 720,120,660,500", $"{Where("Page one")} and {Where("Page two")}");
+            foreach (var w in Native.Windows().Where(x => Native.Title(x).Contains("Page "))) Ui.FromHandle(w)!.Patterns.Window.Pattern.Close();
+        });
+
         await Test("ai", "open an app, remember its place, open it again", async () =>
         {
             Launcher.Open("notepad");
@@ -310,6 +409,19 @@ public static class SelfTest
         }
         Line(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
         return _failed;
+    }
+
+    /// <summary>Opens a page of the slow test website in its own Chrome window.</summary>
+    static async Task<nint> Browse(string page, string title)
+    {
+        var exe = Launcher.ChromePath() ?? throw new Exception("Chrome is not installed here");
+        var profile = Path.Combine(Path.GetTempPath(), "pcagent-web-" + Guid.NewGuid().ToString("N"));
+        Started.Add(Process.Start(exe, [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-position=20,0", "--window-size=960,760", TestSite.Home + page]));
+        var h = await Window(title);
+        // The first look wakes the browser up; its page can be read a little later.
+        for (int i = 0; i < 40 && Ui.Scan(Ui.FromHandle(h)!, ControlType.Document).All(d => d.Id != "RootWebArea"); i++) await Task.Delay(250);
+        await Task.Delay(1200);
+        return h;
     }
 
     static void Words()

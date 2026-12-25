@@ -47,6 +47,11 @@ public static partial class Ui
     public static string? Value(AutomationElement e) => Try(() => e.Patterns.Value.PatternOrDefault?.Value.ValueOrDefault, null);
     public static System.Drawing.Rectangle Rect(AutomationElement e) => Try(() => e.Properties.BoundingRectangle.ValueOrDefault, default);
 
+    static AutomationElement? Parent(AutomationElement e) => Try<AutomationElement?>(() => e.Parent, null);
+    static bool IsOn(AutomationElement e) => Try(() => e.Properties.IsEnabled.ValueOrDefault, true);
+    /// <summary>Windows gives every control its own number.</summary>
+    static string KeyOf(AutomationElement e) => Try(() => string.Join((char)46, e.Properties.RuntimeId.ValueOrDefault ?? []), "");
+
     public static AutomationElement? At(int x, int y) => Try<AutomationElement?>(() => Uia.FromPoint(new System.Drawing.Point(x, y)), null);
     public static AutomationElement? Focused() => Try<AutomationElement?>(() => Uia.FocusedElement(), null);
     public static AutomationElement? FromHandle(nint h) => Try<AutomationElement?>(() => Uia.FromHandle(h), null);
@@ -93,40 +98,49 @@ public static partial class Ui
     static bool IsContainer(ControlType t) => t is ControlType.Pane or ControlType.Window or ControlType.Document or ControlType.Table or ControlType.List
         or ControlType.Tree or ControlType.DataGrid or ControlType.ToolBar or ControlType.StatusBar or ControlType.TitleBar or ControlType.Unknown;
 
-    static AutomationElement? Under(AutomationElement root, int x, int y, bool options) => (options ? Scan(root, ControlType.ListItem, ControlType.MenuItem) : Scan(root))
+    static AutomationElement? Under(AutomationElement root, int x, int y) => Scan(root)
         .Where(i => !i.Offscreen && !IsContainer(i.Type) && i.Type is not (ControlType.Text or ControlType.Image or ControlType.Group or ControlType.Custom) && i.Area.Contains(x, y))
         .OrderBy(i => i.Area.Width * (long)i.Area.Height).FirstOrDefault()?.El;
+
+    /// <summary>The option of an open drop-down at this point. Chrome lists the options in the page, not in the little window that shows them.</summary>
+    static AutomationElement? OptionAt(AutomationElement page, int x, int y) => Scan(page, ControlType.ListItem, ControlType.MenuItem).FirstOrDefault(i => !i.Offscreen && i.Area.Contains(x, y) && InDropDown(i.El))?.El;
+
+    static bool InDropDown(AutomationElement e)
+    {
+        for (int i = 0; i < 4 && Parent(e) is { } p; i++) { if (TypeOf(p) == ControlType.ComboBox) return true; e = p; }
+        return false;
+    }
+
+    /// <summary>For a label inside a button or link, the button is what matters.</summary>
+    static AutomationElement Whole(AutomationElement el)
+    {
+        var at = el;
+        for (int i = 0; i < 3 && TypeOf(at) is ControlType.Text or ControlType.Image or ControlType.Group; i++)
+        {
+            if (Parent(at) is not { } p) break;
+            if (TypeOf(p) is ControlType.Button or ControlType.Hyperlink or ControlType.ListItem or ControlType.TreeItem or ControlType.MenuItem or ControlType.TabItem
+                or ControlType.CheckBox or ControlType.RadioButton or ControlType.SplitButton) return p;
+            // Look further up only through parts that have no name of their own.
+            if (NameOf(p) is var n && n != "" && n != NameOf(el)) break;
+            at = p;
+        }
+        return el;
+    }
 
     static bool Shown(AutomationElement e) => !Try(() => e.Properties.IsOffscreen.ValueOrDefault, false) && Rect(e) is { Width: > 0, Height: > 0 };
 
     public static Target? Describe(AutomationElement el, int x, int y, nint hwnd = 0)
     {
-        // Labels inside a button or link: the button is what matters.
-        for (int i = 0; i < 3 && TypeOf(el) is ControlType.Text or ControlType.Image or ControlType.Group; i++)
-        {
-            var p = Try<AutomationElement?>(() => el.Parent, null);
-            if (p == null) break;
-            var pt = TypeOf(p);
-            if (pt is ControlType.Button or ControlType.Hyperlink or ControlType.ListItem or ControlType.TreeItem or ControlType.MenuItem or ControlType.TabItem
-                or ControlType.CheckBox or ControlType.RadioButton or ControlType.SplitButton) { el = p; break; }
-            if (pt is not (ControlType.Text or ControlType.Image or ControlType.Group)) break;
-            if (i == 2 || NameOf(p) != "" && NameOf(p) != NameOf(el)) break;
-            // Keep looking upwards without giving up the current label unless a real control is found.
-            var up = Try<AutomationElement?>(() => p.Parent, null);
-            if (up != null && TypeOf(up) is ControlType.Button or ControlType.Hyperlink or ControlType.ListItem or ControlType.MenuItem) { el = up!; }
-            break;
-        }
-        if (hwnd == 0) hwnd = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
+        if (hwnd == 0) hwnd = Top(x, y);
         if (hwnd == 0) return null;
         var root = FromHandle(hwnd);
-        // Browsers and drop-down lists sometimes answer with the whole page: look for the real control under the pointer.
-        if (root != null && TypeOf(el) is var what && what != ControlType.TitleBar && IsContainer(what))
+        var front = Native.GetForegroundWindow();
+        if (front != hwnd && Native.Pid(front) == Native.Pid(hwnd) && FromHandle(front) is { } page && OptionAt(page, x, y) is { } option) { el = option; hwnd = front; root = page; }
+        else
         {
-            var real = Under(root, x, y, false);
-            // Chrome lists the options of an open drop-down in the page, not in the little window that shows them.
-            var front = Native.GetForegroundWindow();
-            if (real == null && front != hwnd && Native.Pid(front) == Native.Pid(hwnd) && FromHandle(front) is { } page && Under(page, x, y, true) is { } option) { real = option; hwnd = front; root = page; }
-            if (real != null) el = real;
+            el = Whole(el);
+            // Browsers sometimes answer with the whole page: look for the real control under the pointer.
+            if (root != null && TypeOf(el) is var what && what != ControlType.TitleBar && IsContainer(what) && Under(root, x, y) is { } real) el = real;
         }
         var type = TypeOf(el);
         var t = WindowTarget(hwnd);
@@ -140,22 +154,9 @@ public static partial class Ui
         t.ByPosition = root == null || IsContainer(type)
             || type is ControlType.Group or ControlType.Custom && (t.Name == "" && t.AutomationId == "" || area.Width * (double)area.Height > w * h * 0.25);
         if (t.ByPosition || root == null) return t;
-        t.Index = IndexOf(All(root, type, t.AutomationId, t.AutomationId == "" ? t.Name : ""), el);
-
-        // Is it part of a repeating row?
-        AutomationElement? row = el;
-        for (int i = 0; i < 10 && row != null && !RowTypes.Contains(TypeOf(row)); i++) { var c = row; row = Try<AutomationElement?>(() => c.Parent, null); }
-        if (row != null && RowTypes.Contains(TypeOf(row)))
-        {
-            var theRow = row;
-            var list = Try<AutomationElement?>(() => theRow.Parent, null);
-            t.RowType = TypeOf(theRow).ToString();
-            t.IsRow = Try(() => theRow.Equals(el), false);
-            if (list != null) { t.ListId = IdOf(list); t.ListName = NameOf(list); t.ListType = TypeOf(list).ToString(); }
-            if (UnstableRx().IsMatch(t.ListId)) t.ListId = "";
-            t.RowIndex = IndexOf(Rows(root, t), theRow);
-            if (!t.IsRow) t.InnerIndex = IndexOf(All(theRow, type), el);
-        }
+        var twins = All(root, type, t.AutomationId, t.AutomationId == "" ? t.Name : "");
+        t.Index = IndexOf(twins, el); t.Count = twins.Count;
+        FindRow(root, el, type, t);
         return t;
     }
 
@@ -167,92 +168,11 @@ public static partial class Ui
         return new Target { Process = Native.ProcessName(pid), ExePath = exe, AppId = app, WindowTitle = Native.Title(hwnd) };
     }
 
-    static List<AutomationElement> Rows(AutomationElement root, Target t)
-    {
-        var rowType = Enum.Parse<ControlType>(t.RowType);
-        if (t.ListType != "" && (t.ListId != "" || t.ListName != ""))
-        {
-            var list = All(root, Enum.Parse<ControlType>(t.ListType), t.ListId, t.ListId == "" ? t.ListName : "").FirstOrDefault();
-            if (list != null) return Try(() => list.FindAllChildren(cf => cf.ByControlType(rowType)).ToList(), []);
-        }
-        return All(root, rowType);
-    }
-
     public static List<nint> WindowsFor(Target t) => Native.Windows()
         .Where(h => t.Process == "" || Native.ProcessName(Native.Pid(h)).Equals(t.Process, StringComparison.OrdinalIgnoreCase))
         .Where(h => Native.Class(h) is not ("Shell_TrayWnd" or "Progman" or "WorkerW"))
         .OrderByDescending(h => t.WindowTitle != "" && Native.Title(h) == t.WindowTitle)
         .ThenByDescending(h => h == Native.GetForegroundWindow()).ToList();
-
-    static AutomationElement? FindOnce(Target t, Follow follow, int turn, out nint window, out bool shown)
-    {
-        window = 0; shown = true;
-        AutomationElement? hidden = null; nint hiddenIn = 0;
-        if (!Enum.TryParse<ControlType>(t.Type, out var type)) type = ControlType.Unknown;
-        foreach (var h in WindowsFor(t))
-        {
-            var root = FromHandle(h);
-            if (root == null) continue;
-            window = h;
-            if (follow == Follow.Next && turn > 0)
-            {
-                if (IsCell(t.AutomationId)) { if (All(root, type, NextCell(t.AutomationId, turn)).FirstOrDefault() is { } c1) return c1; continue; }
-                if (IsCell(t.Name)) { if (All(root, type, "", NextCell(t.Name, turn)).FirstOrDefault() is { } c2) return c2; continue; }
-            }
-            if (t.RowType != "" && (follow == Follow.SamePlace || follow == Follow.Next && turn > 0))
-            {
-                var rows = Rows(root, t);
-                var at = t.RowIndex + (follow == Follow.Next ? turn : 0);
-                if (at >= rows.Count) continue;
-                if (t.IsRow) return rows[at];
-                var inner = All(rows[at], type);
-                if (t.InnerIndex < inner.Count) return inner[t.InnerIndex];
-                continue;
-            }
-            if (follow == Follow.Next && turn > 0)
-            {
-                var same = All(root, type, t.AutomationId, t.AutomationId == "" ? t.Name : "");
-                if (t.Index + turn < same.Count) return same[t.Index + turn];
-                continue;
-            }
-            if (type == ControlType.Unknown) { if (ByName(root, t.Name) is { } any) return any; continue; }
-            if (t.AutomationId != "")
-            {
-                var m = All(root, type, t.AutomationId);
-                if (m.Count > 0) return m[Math.Min(t.Index, m.Count - 1)];
-            }
-            if (t.Name != "")
-            {
-                var m = All(root, type, "", t.Name);
-                if (m.Count > 0)
-                {
-                    var e = m[Math.Min(t.Index, m.Count - 1)];
-                    if (Shown(e)) return e;
-                    // A closed drop-down lists its options too, but the open list in its own window is the one to click.
-                    if (hidden == null) (hidden, hiddenIn) = (e, h);
-                    continue;
-                }
-                // "Ravi Kumar" may be shown as "Ravi Kumar, Sales"; accept it only when exactly one thing fits.
-                var near = Scan(root, type).Where(e => e.Name.Contains(t.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-                if (near.Count == 1) return near[0].El;
-                if (near.Count > 1) continue;
-                // Names often carry a changing tail such as "Inbox (4)".
-                var stem = Regex.Replace(t.Name, @"[\d(].*$", "").Trim();
-                if (stem.Length >= 4)
-                {
-                    var loose = Scan(root, type).Where(e => e.Name.StartsWith(stem, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-                    if (loose.Count == 1) return loose[0].El;
-                }
-            }
-            else if (t.AutomationId == "")
-            {
-                var m = All(root, type);
-                if (t.Index < m.Count) return m[t.Index];
-            }
-        }
-        if (hidden != null) { window = hiddenIn; shown = false; }
-        return hidden;
-    }
 
     /// <summary>Browser pages stop reporting changes while another window covers them. Asking for a scroll to something already visible makes them report again.</summary>
     public static void Nudge(AutomationElement el) => Try(() => { el.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView(); return 0; }, 0);
@@ -262,35 +182,6 @@ public static partial class Ui
         if (name == "") return null;
         return Try<AutomationElement?>(() => root.FindFirstDescendant(cf => cf.ByName(name)), null)
             ?? Scan(root).FirstOrDefault(i => i.Name.Contains(name, StringComparison.OrdinalIgnoreCase))?.El;
-    }
-
-    public static async Task<(AutomationElement? el, nint window)> Find(Target t, Follow follow, int turn, int timeoutSec, CancellationToken ct)
-    {
-        var start = DateTime.UtcNow;
-        var until = start.AddSeconds(timeoutSec);
-        bool launched = false;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (t.ByPosition) { var w = WindowsFor(t).FirstOrDefault(); if (w != 0) return (null, w); }
-            else
-            {
-                var el = FindOnce(t, follow, turn, out var window, out var shown);
-                // Something that is not visible may need scrolling, or its list may still be opening: wait a moment before using it.
-                if (el != null && (shown || DateTime.UtcNow - start > TimeSpan.FromSeconds(1.5))) return (el, window);
-                // The window is there but the list has no such row: the list is finished.
-                if (el == null && window != 0 && follow != Follow.Same && turn > 0 && DateTime.UtcNow - start > TimeSpan.FromSeconds(4)) throw new NoMoreItems();
-            }
-            if (!launched && t.Process != "" && WindowsFor(t).Count == 0)
-            {
-                launched = true;
-                if (t.AppId != "") Launcher.Open("shell:AppsFolder\\" + t.AppId);
-                else if (System.IO.File.Exists(t.ExePath)) Launcher.Open(t.ExePath);
-                until = until.AddSeconds(15);
-            }
-            if (DateTime.UtcNow > until) throw new NotFound(t.ToString());
-            await Task.Delay(300, ct);
-        }
     }
 
     /// <summary>Raised when one of our own small windows covers the thing to click, so it can move away.</summary>
@@ -308,21 +199,68 @@ public static partial class Ui
         return (r.Left + r.Width / 2, r.Top + r.Height / 2);
     }
 
-    public static void ClickOn(AutomationElement el, nint window, bool right = false, int count = 1)
+    static nint Top(int x, int y) => Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
+
+    /// <summary>True when something else, such as a list of suggestions, lies over the control and would take the click.</summary>
+    static bool Covered(AutomationElement el, int x, int y)
     {
-        if (!Try(() => el.Properties.IsEnabled.ValueOrDefault, true)) throw new InvalidOperationException($"\"{NameOf(el)}\" is greyed out.");
+        if (TypeOf(el) is ControlType.ListItem or ControlType.MenuItem || At(x, y) is not { } at || IsContainer(TypeOf(at)) || TypeOf(at) == ControlType.ToolTip) return false;
+        return !Inside(at, KeyOf(el));
+    }
+
+    /// <param name="last">A check for the very last moment before the click.</param>
+    public static void ClickOn(AutomationElement el, nint window, bool right = false, int count = 1, Action? last = null)
+    {
+        if (!IsOn(el)) throw new InvalidOperationException($"\"{NameOf(el)}\" is greyed out.");
         if (Native.IsIconic(window)) Native.BringToFront(window);
         var (x, y) = Centre(el);
         // An open menu or drop-down closes when another window comes forward, so do that only when something covers it.
-        if (Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2) != window) { Native.BringToFront(window); (x, y) = Centre(el); }
+        if (Top(x, y) != window) { Native.BringToFront(window); (x, y) = Centre(el); }
+        Native.MoveTo(x, y); Thread.Sleep(50);
+        for (int i = 0, esc = 0; i < 14; i++)
+        {
+            // Suggestions for the last box can drop over this one at any moment.
+            bool under = Top(x, y) is var top && top != window && Native.Pid(top) == Native.Pid(window) && Covered(el, x, y);
+            if (under && ++esc > 2) throw new InvalidOperationException($"Something is covering \"{NameOf(el)}\".");
+            if (under) { Native.Press("Esc"); Thread.Sleep(250); }
+            // The page may still be moving, for example because a finished row is leaving.
+            var now = Centre(el);
+            if (!under && Math.Abs(now.x - x) < 3 && Math.Abs(now.y - y) < 3)
+            {
+                if (last == null) break;
+                last(); last = null; // that took a moment, so look once more
+                continue;
+            }
+            (x, y) = now; Native.MoveTo(x, y); Thread.Sleep(60);
+        }
         ClickAt(window, x, y, NameOf(el), right, count);
+    }
+
+    /// <summary>Clicks a box and makes sure the cursor is really in it, so that text never lands in another box.</summary>
+    public static async Task ClickInto(AutomationElement el, nint window, CancellationToken ct)
+    {
+        for (int n = 0; ; n++)
+        {
+            ClickOn(el, window);
+            for (int i = 0; i < 8; i++) { await Task.Delay(60, ct); if (!Elsewhere(el)) return; }
+            if (n == 2) throw new InvalidOperationException($"I could not put the cursor into \"{NameOf(el)}\".");
+        }
+    }
+
+    /// <summary>True when the cursor is surely in another box.</summary>
+    static bool Elsewhere(AutomationElement el) => Focused() is { } f && TypeOf(f) is ControlType.Edit or ControlType.ComboBox or ControlType.Spinner && !Inside(f, KeyOf(el)) && !Inside(el, KeyOf(f));
+
+    static bool Inside(AutomationElement e, string key)
+    {
+        AutomationElement? up = e;
+        for (int i = 0; i < 6 && up != null; i++) { if (KeyOf(up) == key) return true; up = Parent(up); }
+        return false;
     }
 
     public static void ClickAt(nint window, int x, int y, string what, bool right = false, int count = 1)
     {
-        nint Hit() => Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
-        var hit = Hit();
-        if (hit != window && Native.Pid(hit) == Environment.ProcessId && Native.Pid(window) != Environment.ProcessId) { InTheWay?.Invoke(); Thread.Sleep(300); hit = Hit(); }
+        var hit = Top(x, y);
+        if (hit != window && Native.Pid(hit) == Environment.ProcessId && Native.Pid(window) != Environment.ProcessId) { InTheWay?.Invoke(); Thread.Sleep(300); hit = Top(x, y); }
         if (hit != window && Native.Pid(hit) != Native.Pid(window))
             throw new InvalidOperationException($"Another window (\"{Native.Title(hit)}\") is covering \"{what}\".");
         Native.Click(x, y, right, count);

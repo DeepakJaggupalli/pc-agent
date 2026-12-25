@@ -129,7 +129,8 @@ public static class Native
 
     public static void Click(int x, int y, bool right = false, int count = 1)
     {
-        MoveTo(x, y); Thread.Sleep(40);
+        bool there = LastSet == (x, y);
+        MoveTo(x, y); if (!there) Thread.Sleep(40);
         for (int i = 0; i < count; i++)
         {
             Mouse(right ? 0x8u : 0x2u); Thread.Sleep(30); Mouse(right ? 0x10u : 0x4u);

@@ -190,7 +190,7 @@
 
             <DockPanel x:Name="PageStart" Visibility="Collapsed">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource H1}" Text="When I sign in"/>
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Open the windows you want, place them how you like, then save them here. I open them again, in the same places, when you sign in."/>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Open the windows you want, place them how you like, then save them here. I open them again, in the same places, when you sign in. For a browser, the page in front of each window is saved, not its other tabs."/>
                 <CheckBox DockPanel.Dock="Top" x:Name="AutoStart" Content="Start PC Agent when I sign in to Windows" Click="AutoStart_Click" Margin="0,0,0,6"/>
                 <CheckBox DockPanel.Dock="Top" x:Name="AutoOpen" Content="Then open the things below" IsChecked="{Binding OpenThingsAtStart}" Margin="0,0,0,14"/>
                 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">

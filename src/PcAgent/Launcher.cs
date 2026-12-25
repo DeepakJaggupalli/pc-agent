@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using FlaUI.Core.Definitions;
 using Microsoft.Win32;
 
 namespace PcAgent;
@@ -65,29 +66,33 @@ public static class Launcher
         Start("explorer.exe", "shell:AppsFolder\\" + app.Id);
     }
 
-    public static void OpenUrl(string url)
+    /// <param name="browser">"chrome", "msedge" or "brave". Leave it out to use the one from Settings.</param>
+    public static void OpenUrl(string url, string browser = "", bool newWindow = false)
     {
         if (!url.Contains("://")) url = "https://" + url;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https")) throw new InvalidOperationException($"\"{url}\" is not a website address.");
-        var chrome = Store.S.Browser.Equals("Chrome", StringComparison.OrdinalIgnoreCase) ? ChromePath() : null;
-        if (chrome != null) Start(chrome, u.AbsoluteUri);
-        else Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        var exe = browser != "" ? BrowserPath(browser) : Store.S.Browser.Equals("Chrome", StringComparison.OrdinalIgnoreCase) ? ChromePath() : null;
+        if (exe == null) Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+        else if (newWindow) Start(exe, "--new-window", u.AbsoluteUri);
+        else Start(exe, u.AbsoluteUri);
     }
 
-    public static string? ChromePath()
+    public static string? ChromePath() => BrowserPath("chrome");
+
+    static string? BrowserPath(string process)
     {
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
         {
-            using var k = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe");
-            if (k?.GetValue(null) is string p && File.Exists(p)) return p;
+            using var k = hive.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{process}.exe");
+            if ((k?.GetValue(null) as string)?.Trim((char)34) is { } p && File.Exists(p)) return p;
         }
         return null;
     }
 
-    static void Start(string exe, string arg)
+    static void Start(string exe, params string[] args)
     {
         var i = new ProcessStartInfo(exe) { UseShellExecute = false };
-        i.ArgumentList.Add(arg);
+        foreach (var a in args) i.ArgumentList.Add(a);
         Process.Start(i)?.Dispose();
     }
 }
@@ -127,30 +132,38 @@ public static class Workspace
             string open;
             if (proc.Equals("explorer", StringComparison.OrdinalIgnoreCase)) { if (!folders.TryGetValue(h, out var f)) continue; open = f; }
             else if (proc == "ApplicationFrameHost") { var a = Launcher.FindApp(title.Split(" - ")[^1]); if (a == null) continue; open = "shell:AppsFolder\\" + a.Id; }
-            else if (proc is "chrome" or "msedge") open = PageAddress(h) ?? exe;
+            else if (Ui.IsBrowser(proc)) open = PageAddress(h) ?? exe;
             else open = appId != "" ? "shell:AppsFolder\\" + appId : exe;
             if (open == "") continue;
             var place = Native.Place(h);
-            var item = new StartupItem { Name = title.Length > 70 ? title[..70] : title, Open = open, Process = proc, X = place.x, Y = place.y, Width = place.w, Height = place.h, Maximised = place.max };
+            var item = new StartupItem { Name = Cut(title), Open = open, Process = proc, X = place.x, Y = place.y, Width = place.w, Height = place.h, Maximised = place.max };
             if (!list.Any(i => i.Open == item.Open && i.X == item.X && i.Y == item.Y)) list.Add(item);
         }
         list.Reverse(); // open the back-most first, so the front window ends up in front
         return list;
     }
 
+    static string Cut(string title) => title.Length > 70 ? title[..70] : title;
+
+    /// <summary>The address of the page in front. The address bar leaves out parts such as "http://", so ask the page itself first.</summary>
     static string? PageAddress(nint h)
     {
-        var root = Ui.FromHandle(h);
-        if (root == null) return null;
-        var bar = Ui.Scan(root, FlaUI.Core.Definitions.ControlType.Edit).FirstOrDefault(i => i.Name.StartsWith("Address and search", StringComparison.OrdinalIgnoreCase));
-        var v = bar?.Value?.Trim() ?? "";
-        if (v == "" || v.Contains(' ')) return null;
-        if (!v.Contains("://")) v = "https://" + v;
-        return Uri.TryCreate(v, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? v : null;
+        static string? Web(string v) => Uri.TryCreate(v, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? v : null;
+        // A browser needs a moment to describe its page when it is asked for the first time.
+        for (int n = 0; n < 8; n++)
+        {
+            if (Ui.FromHandle(h) is not { } root) return null;
+            if (Ui.Scan(root, ControlType.Document).FirstOrDefault(i => i.Id == "RootWebArea") is { } page && Ui.Value(page.El) is { Length: > 0 } v) return Web(v);
+            Thread.Sleep(250);
+        }
+        if (Ui.FromHandle(h) is not { } window) return null;
+        var bar = Ui.Scan(window, ControlType.Edit).FirstOrDefault(i => i.Name.StartsWith("Address and search", StringComparison.OrdinalIgnoreCase))?.Value?.Trim() ?? "";
+        return bar == "" || bar.Contains((char)32) ? null : Web(bar.Contains("://") ? bar : "https://" + bar);
     }
 
     public static async Task Restore(IEnumerable<StartupItem> items, CancellationToken ct)
     {
+        var placed = new HashSet<nint>();
         foreach (var i in items.Where(i => i.On && i.Open != "").ToList())
         {
             ct.ThrowIfCancellationRequested();
@@ -158,18 +171,22 @@ public static class Workspace
             {
                 Engine.Status($"Opening {i.Name}");
                 bool Mine(nint h) => i.Process != "" && Native.ProcessName(Native.Pid(h)).Equals(i.Process, StringComparison.OrdinalIgnoreCase) && Native.IsAppWindow(h) && Native.Title(h) != "";
+                bool web = i.Open.Contains("://"), page = web && Ui.IsBrowser(i.Process);
                 var before = Native.Windows().Where(Mine).ToHashSet();
-                nint win = Native.Windows().FirstOrDefault(h => Mine(h) && Native.Title(h) == i.Name);
-                bool plainApp = !i.Open.Contains("://") && !Directory.Exists(i.Open);
-                if (win == 0 && plainApp) win = before.FirstOrDefault();
+                var free = before.Where(h => !placed.Contains(h)).ToList();
+                var win = free.FirstOrDefault(h => Cut(Native.Title(h)) == i.Name);
+                if (win == 0 && page) win = free.FirstOrDefault(h => PageAddress(h) == i.Open);
+                if (win == 0 && !web && !Directory.Exists(i.Open)) win = free.FirstOrDefault();
                 if (win == 0)
                 {
-                    Launcher.Open(i.Open);
-                    for (int n = 0; n < 60 && win == 0 && i.Process != ""; n++) { await Task.Delay(400, ct); win = Native.Windows().FirstOrDefault(h => Mine(h) && !before.Contains(h)); }
-                    // A browser may add a tab to a window that is already open.
+                    // Each saved page gets a window of its own, so it can go back to its own place.
+                    if (page) Launcher.OpenUrl(i.Open, i.Process, true); else Launcher.Open(i.Open);
+                    // An app that allows only one window just comes forward, so do not wait long for another one.
+                    int patience = page || before.Count == 0 ? 60 : 25;
+                    for (int n = 0; n < patience && win == 0 && i.Process != ""; n++) { await Task.Delay(400, ct); win = Native.Windows().FirstOrDefault(h => Mine(h) && !before.Contains(h)); }
                     if (i.Process == "") await Task.Delay(1500, ct);
                 }
-                if (win != 0) { await Task.Delay(500, ct); Native.PutAt(win, i.X, i.Y, i.Width, i.Height, i.Maximised); }
+                if (win != 0) { placed.Add(win); await Task.Delay(500, ct); Native.PutAt(win, i.X, i.Y, i.Width, i.Height, i.Maximised); }
             }
             catch (Exception e) when (e is NotFound or InvalidOperationException or System.ComponentModel.Win32Exception) { Store.Log($"Could not open {i.Name}: {e.Message}"); Engine.Status($"Could not open {i.Name}"); }
         }

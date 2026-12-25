@@ -40,7 +40,7 @@ public static partial class Learner
     static bool IsOption(List<Step> steps, int i) => i > 0 && steps[i].Target is { Name: not "", Type: "ListItem" or "MenuItem" } && IsClick(steps[i - 1]) && steps[i - 1].Target is { Type: "ComboBox", ByPosition: false };
     static void UseColumn(Target t, string column) { t.Name = "{" + column + "}"; t.AutomationId = ""; t.RowType = ""; t.Index = 0; }
 
-    static bool SameList(Target a, Target b) => a.Process == b.Process && a.RowType == b.RowType && a.ListId == b.ListId && a.ListName == b.ListName && a.ListType == b.ListType;
+    static bool SameList(Target a, Target b) => a.Process == b.Process && a.RowType == b.RowType && a.ListId == b.ListId && a.ListName == b.ListName && a.ListType == b.ListType && a.ListIndex == b.ListIndex;
 
     /// <summary>One showing: whatever was typed can change each time, and rows are guessed.</summary>
     public static Routine Build(string name, List<Step> shown)
@@ -63,9 +63,16 @@ public static partial class Learner
                 else if (IsOption(r.Steps, i)) UseColumn(t, AddColumn(r, Label(r.Steps[i - 1]), t.Name));
             }
         }
-        var first = r.Steps.FirstOrDefault(s => IsClick(s) && s.Target is { RowType: not "" });
-        if (first != null && (first.Target!.RowType == "DataItem" || r.Columns.Count == 0))
-            foreach (var s in r.Steps.Where(s => IsClick(s) && s.Target is { RowType: not "" } && SameList(s.Target, first.Target)))
+        // The step that picks the item: a button that every row has, such as "Approve", or else a click on a row.
+        var rows = r.Steps.Where(s => IsClick(s) && s.Target is { RowType: not "" }).ToList();
+        var first = rows.FirstOrDefault(s => s.Target is { SameInEachRow: true } t && (t.Name != "" || t.Type is "CheckBox" or "Button" or "Hyperlink" or "Image"))
+            ?? rows.FirstOrDefault(s => s.Target!.RowType == "DataItem" || r.Columns.Count == 0);
+        if (first != null)
+            foreach (var s in r.Steps.Where(s => (IsClick(s) || s.Kind == StepKind.Type) && s.Target is { RowType: not "" } t && SameList(t, first.Target!) && t.RowIndex == first.Target!.RowIndex))
+                s.Follow = Follow.Next;
+        // Cards on a web page are often no real list, but each has the same button.
+        else if (r.Columns.Count == 0 && r.Steps.FirstOrDefault(IsClick)?.Target is { ByPosition: false, RowType: "", Count: > 1, Type: "Button" or "Hyperlink" or "CheckBox" or "Image" } card)
+            foreach (var s in r.Steps.Where(s => IsClick(s) && s.Target is { RowType: "" } t && t.Count == card.Count && t.Index == card.Index))
                 s.Follow = Follow.Next;
         r.Rows.Add(new(r.Example));
         return r;
@@ -93,6 +100,8 @@ public static partial class Learner
                 }
                 else if (col != null) row[col] = b.Text;
                 else { col = AddColumn(r, Label(s), was); s.Text = "{" + col + "}"; row[col] = b.Text; }
+                // A box in each row of a list.
+                if (s.Target is { RowType: not "" } box && b.Target is { RowType: not "" } box2 && (Ui.IsCell(box.Name) ? Ui.IsCell(box2.Name) && Ui.NextCell(box.Name, 1) == box2.Name : SameList(box, box2) && box2.RowIndex == box.RowIndex + 1)) { s.Follow = Follow.Next; Second(box, box2); }
                 continue;
             }
             if (!IsClick(s) || s.Target is not { ByPosition: false } t || b.Target is not { ByPosition: false } u) continue;
@@ -110,12 +119,15 @@ public static partial class Learner
             if (cellA != "" && Ui.IsCell(cellB)) { s.Follow = Ui.NextCell(cellA, 1) == cellB ? Follow.Next : Follow.Same; if (s.Follow == Follow.Next) next++; continue; }
             if (t.RowType != "" && SameList(t, u) && t.IsRow == u.IsRow)
             {
+                Second(t, u);
                 if (u.RowIndex == t.RowIndex + 1 && (!t.IsRow || name != u.Name)) { s.Follow = Follow.Next; next++; continue; }
-                if (u.RowIndex == t.RowIndex) { s.Follow = t.IsRow && name == u.Name ? Follow.Same : Follow.SamePlace; if (s.Follow == Follow.SamePlace) next++; continue; }
+                if (u.RowIndex == t.RowIndex) { s.Follow = u.RowText == t.RowText && (t.IsRow || !t.SameInEachRow) ? Follow.Same : Follow.SamePlace; if (s.Follow == Follow.SamePlace) next++; continue; }
             }
             if (name == u.Name)
             {
-                s.Follow = u.Index == t.Index + 1 ? Follow.Next : Follow.Same;
+                // One further, or the same place while there is one less: the finished one has left.
+                s.Follow = u.Index == t.Index + 1 || u.Index == t.Index && t.Count > 1 && u.Count == t.Count - 1 ? Follow.Next : Follow.Same;
+                Second(t, u);
                 if (s.Follow == Follow.Next) next++;
             }
             else if (t.AutomationId != "" && t.AutomationId == u.AutomationId) s.Follow = Follow.Same;
@@ -134,6 +146,16 @@ public static partial class Learner
         if (r.Columns.Count > 0) parts.Add($"{string.Join(", ", r.Columns)} change{(r.Columns.Count == 1 ? "s" : "")} each time");
         if (next > 0) parts.Add($"{next} click{(next == 1 ? "" : "s")} move{(next == 1 ? "s" : "")} to the next item");
         return parts.Count == 0 ? "Both times were exactly the same, so I will simply repeat it." : "Got it: " + string.Join(", and ", parts) + ".";
+    }
+
+    /// <summary>The next item comes after the one shown last.</summary>
+    static void Second(Target t, Target u)
+    {
+        t.Place = Place.Shown(u); t.Place.Turn = 1;
+        bool row = t.RowType != "";
+        int moved = row ? u.RowIndex - t.RowIndex : u.Index - t.Index;
+        if (moved == 1) t.Place.Leaves = false;
+        else if (moved == 0 && (row ? u.RowText != t.RowText : u.Count < t.Count)) t.Place.Leaves = true;
     }
 
     /// <summary>Splits text copied from Excel, or comma separated lines.</summary>

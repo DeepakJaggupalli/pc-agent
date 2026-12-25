@@ -134,7 +134,7 @@ public class TeamsBot(IAsk ask)
         // Not in the recent list: use Teams' own search.
         var box = Scan(h, ControlType.ComboBox, ControlType.Edit).FirstOrDefault(i => i.Id == "ms-searchux-input" || i.Name.StartsWith("Search", StringComparison.OrdinalIgnoreCase)) ?? throw new NotFound("the search box in Teams");
         var old = Scan(h, ControlType.ListItem, ControlType.DataItem, ControlType.TreeItem, ControlType.Button).Select(i => i.Key).ToHashSet();
-        Ui.ClickOn(box.El, h); await Task.Delay(300, ct);
+        await Ui.ClickInto(box.El, h, ct); await Task.Delay(200, ct);
         Native.Press("Ctrl+A"); Native.TypeText(want, false, ct);
         List<Ui.Item> found = [];
         for (int i = 0; i < 14 && found.Count == 0; i++)
@@ -173,7 +173,7 @@ public class TeamsBot(IAsk ask)
         if (draft != "" && !await ask.Confirm("There is an unsent draft", $"The chat with {chat} already has this text:\n\n{draft}\n\nReplace it?", "Replace", "Leave it")) throw new Declined("replacing your draft");
         var last = Messages(h).LastOrDefault()?.Id;
         Engine.Status($"Typing to {chat}");
-        Ui.ClickOn(box.El, h); await Task.Delay(200, ct);
+        await Ui.ClickInto(box.El, h, ct); await Task.Delay(100, ct);
         if (draft != "") { Native.Press("Ctrl+A"); Native.Press("Delete"); }
         Native.TypeText(message, true, ct);
         await Task.Delay(500, ct);

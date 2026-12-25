@@ -61,7 +61,7 @@ public partial class MainWindow : Window
             : "Simple instructions work now: open, search, message, read, run a routine. For anything else, add your AI key in Settings.";
         KeyInfo.Text = Store.ApiKey != null ? "A key is saved." : "No key saved yet.";
         KeysHint.Text = $"Stop everything: {Store.S.StopKey}";
-        Listening.Text = "Reading Windows notifications: " + Hub.Watcher.Access;
+        Listening.Text = "Keep Teams open so I can see replies. It can be behind other windows or minimised. When it is closed, I can only go by its pop-ups, which is less reliable. Windows notifications: " + Hub.Watcher.Access.TrimEnd((char)46) + ".";
         Who.ItemsSource = Store.Data.Contacts.Select(c => c.Name).ToList();
         RoutineCol.ItemsSource = Store.Data.Routines.Select(r => r.Name).ToList();
     }

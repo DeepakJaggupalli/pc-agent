@@ -19,6 +19,29 @@ public enum Follow
     SamePlace
 }
 
+/// <summary>Where a job is in a list on screen. The next row is recognised by what it says, so finished rows may stay, leave, or leave late.</summary>
+public sealed class Place
+{
+    /// <summary>The item, counting from 0, this row was used for.</summary>
+    public int Turn { get; set; }
+    public int Index { get; set; }
+    public int Count { get; set; }
+    public string Text { get; set; } = "";
+    public string NextText { get; set; } = "";
+    /// <summary>Finished rows leave the list, so the next one comes into their place. Empty means not known yet.</summary>
+    public bool? Leaves { get; set; }
+    // Windows' own numbers for the rows: exact, but only until the page is loaded again.
+    [JsonIgnore] public string Key { get; set; } = "";
+    [JsonIgnore] public string NextKey { get; set; } = "";
+    [JsonIgnore] public string List { get; set; } = "";
+    /// <summary>The last row did not go away, so do it once more.</summary>
+    [JsonIgnore] public bool Redo { get; set; }
+    public void Again() { NextText = Text; NextKey = Key; Text = Key = ""; Index--; Redo = true; }
+
+    /// <summary>The place right after the job was shown.</summary>
+    public static Place Shown(Target t) => t.RowType != "" ? new() { Index = t.RowIndex, Count = t.RowCount, Text = t.RowText, NextText = t.NextRow } : new() { Index = t.Index, Count = t.Count };
+}
+
 /// <summary>How to find one control again. Names are used first, position only when a control has no name.</summary>
 public class Target
 {
@@ -31,14 +54,23 @@ public class Target
     public string Type { get; set; } = "";
     public string ClassName { get; set; } = "";
     public int Index { get; set; }
+    /// <summary>How many controls had this same name when the job was shown.</summary>
+    public int Count { get; set; }
     // The repeating row this control sits in, if any.
     public string RowType { get; set; } = "";
     public int RowIndex { get; set; }
     public string ListId { get; set; } = "";
     public string ListName { get; set; } = "";
     public string ListType { get; set; } = "";
+    public int ListIndex { get; set; }
     public bool IsRow { get; set; }
     public int InnerIndex { get; set; }
+    /// <summary>The rows beside it have a control with the same name, such as "Approve".</summary>
+    public bool SameInEachRow { get; set; }
+    public int RowCount { get; set; }
+    public string RowText { get; set; } = "";
+    public string NextRow { get; set; } = "";
+    public Place? Place { get; set; }
     public bool ByPosition { get; set; }
     public double RelX { get; set; }
     public double RelY { get; set; }
@@ -60,6 +92,8 @@ public class Step
     public Follow Follow { get; set; }
     public bool AskFirst { get; set; }
     public bool Replace { get; set; } = true;
+    /// <summary>The box still showed the text when the user went on, so it can be checked again before a button is pressed.</summary>
+    public bool Holds { get; set; }
     public int WaitMs { get; set; }
 
     /// <summary>Editable in the step table; for clicks this is the control's name.</summary>

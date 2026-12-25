@@ -52,7 +52,7 @@ public static class Engine
             Interlocked.Exchange(ref _touch, -1_000_000);
             Store.Log($"Started: {what}");
             OnChange?.Invoke();
-            try { guard = new InputHook(Touched, k => { if (!k.Injected) Touch(); }); }
+            try { guard = new InputHook(Touched, k => { if (k.Down && !k.Injected) Touch(); }); }
             catch (InvalidOperationException e) { Store.Log(e.Message); }
             await Task.Run(() => job(cts.Token));
             Store.Log($"Finished: {what}");
