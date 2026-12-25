@@ -50,7 +50,7 @@ public partial class MainWindow : Window
         PageSettings.DataContext = TeamsOptions.DataContext = AutoOpen.DataContext = SchedulesOn.DataContext = s;
         AutoStart.IsChecked = s.StartWithWindows;
         People.ItemsSource = Store.Data.Contacts; StartGrid.ItemsSource = Store.Data.Startup; ScheduleGrid.ItemsSource = Store.Data.Schedule;
-        TidyBox.Text = Extras.Folder;
+        TidyBox.Text = Extras.Folder; VersionInfo.Text = "PC Agent " + typeof(App).Assembly.GetName().Version?.ToString(3);
         Fresh();
         ListRoutines(Store.Data.Routines.FirstOrDefault());
     }
@@ -420,5 +420,6 @@ public partial class MainWindow : Window
         try { Store.Replace(Store.FromJson<Data>(File.ReadAllText(d.FileName)) ?? throw new System.Text.Json.JsonException("empty")); _r = null; LoadAll(); }
         catch (Exception x) when (x is System.Text.Json.JsonException or IOException) { Hub.Ask.Tell("I could not load it", "This is not a PC Agent backup."); }
     }
+    void Newer_Click(object s, RoutedEventArgs e) => Launcher.Open("https://github.com/DeepakJaggupalli/pc-agent/releases/latest");
     void OpenData_Click(object s, RoutedEventArgs e) { Directory.CreateDirectory(Store.Dir); Launcher.Open(Store.Dir); }
 }

@@ -827,7 +827,12 @@ public static class SelfTest
         foreach (var p in new[] { "PageDo", "PageTeach", "PageTeams", "PagePhone", "PageStart", "PageSchedule", "PageHistory", "PageSettings" }) { w.Show(p); await Task.Delay(900); Shot($"page-{p[4..].ToLowerInvariant()}.png", h); }
         w.Show("PageTeach"); w.Tabs.SelectedIndex = 1; await Task.Delay(700); Shot("page-teach-steps.png", h);
         w.Tabs.SelectedIndex = 2; await Task.Delay(500); Shot("page-teach-repeat.png", h);
+        w.Show("PageSettings"); w.PageSettings.ScrollToEnd(); await Task.Delay(500); Shot("page-settings-end.png", h);
+        Is(w.VersionInfo.Text.StartsWith("PC Agent 1."), "the version is missing: " + w.VersionInfo.Text);
         w.Hide();
+        Store.Data.Routines.Clear();
+        var first = new MainWindow { Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual, Width = w.Width, Height = w.Height }; first.Show(); first.Activate(); first.Show("PageTeach"); await Task.Delay(900);
+        Shot("page-teach-empty.png", new WindowInteropHelper(first).Handle); first.Hide();
         var q = Dialogs.Question("Send this on Teams?", "To: Asha Rao\n\nHello, can we meet at 5?", null, ["Send", "Don't send"], _ => { }); q.Show(); await Task.Delay(700); Shot("ask.png", new WindowInteropHelper(q).Handle); q.Close();
         var m = Dialogs.MessageCard(new Reply("Asha Rao", "Sure, see you at 5. Please bring the report.", "Microsoft Teams", true)); m.Left = 60; m.Top = 60; m.Show(); await Task.Delay(700); Shot("reply.png", new WindowInteropHelper(m).Handle); m.Close();
     }

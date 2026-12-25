@@ -90,9 +90,12 @@
                             <Button Content="Copy" Click="CopyRoutine_Click" Margin="0,0,8,0"/>
                             <Button Content="Delete" Click="DeleteRoutine_Click"/>
                         </WrapPanel>
-                        <ListBox x:Name="Routines" SelectionChanged="Routines_Changed" FontSize="14"/>
+                        <ListBox x:Name="Routines" SelectionChanged="Routines_Changed" FontSize="14" BorderThickness="0" Background="Transparent"/>
                     </DockPanel>
-                    <TextBlock Grid.Column="1" x:Name="NoRoutine" Style="{StaticResource Sub}" Text="Press New to teach me your first job." VerticalAlignment="Top" Margin="4,8,0,0"/>
+                    <StackPanel Grid.Column="1" x:Name="NoRoutine" HorizontalAlignment="Left" Margin="4,8,0,0">
+                        <TextBlock Style="{StaticResource Sub}" Text="There are no jobs yet. Add one, then show me how it is done." Margin="0,0,0,12"/>
+                        <Button Content="Add my first job" Click="NewRoutine_Click" Style="{DynamicResource AccentButtonStyle}" HorizontalAlignment="Left"/>
+                    </StackPanel>
                     <Grid Grid.Column="1" x:Name="RoutineArea" Visibility="Collapsed">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                         <TextBox x:Name="RName" FontSize="16" LostFocus="RName_Done" AutomationProperties.Name="Routine name"/>
@@ -331,6 +334,10 @@
                         <Button Content="Save a backup" Click="Backup_Click" Margin="0,0,8,0"/>
                         <Button Content="Load a backup" Click="LoadBackup_Click" Margin="0,0,8,0"/>
                         <Button Content="Open the data folder" Click="OpenData_Click"/>
+                    </WrapPanel>
+                    <WrapPanel Margin="0,0,0,24">
+                        <TextBlock x:Name="VersionInfo" Style="{StaticResource Lbl}" Margin="0,0,16,0"/>
+                        <Button Content="Look for a newer version" Click="Newer_Click"/>
                     </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
