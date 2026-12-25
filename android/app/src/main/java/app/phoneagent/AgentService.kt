@@ -175,11 +175,13 @@ class AgentService : AccessibilityService() {
                 a = c.up
             }
         }
-        val b = android.graphics.Rect().also { n.info.getBoundsInScreen(it) }; val was = android.graphics.Rect()
+        val b = android.graphics.Rect().also { n.info.getBoundsInScreen(it) }; val was = android.graphics.Rect(); val z = size()
         while (true) {
-            // Wait until it stops moving, or the tap lands beside it.
-            for (i in 0..15) { was.set(b); Thread.sleep(80); if (!n.info.renew()) throw Gone("\"${short(n.name, 50)}\""); n.info.getBoundsInScreen(b); if (was == b) break }
+            fun away() = b.centerX() !in 0 until z.x || b.centerY() !in 0 until z.y
+            // Wait until it stops moving, or the tap lands beside it. While an app slides into view, its buttons may even be off the screen.
+            for (i in 0..15) { was.set(b); Thread.sleep(80); if (!n.info.renew()) throw Gone("\"${short(n.name, 50)}\""); n.info.getBoundsInScreen(b); if (was == b && !away()) break }
             if (b.isEmpty) throw Stuck("I could not tap \"${short(n.name, 50)}\".")
+            if (away()) throw Gone("\"${short(n.name, 50)}\"")
             val x = b.centerX(); val y = b.centerY(); val window = n.info.windowId; val what = "\"${short(n.name, 50)}\""
             if (!makeRoom(x, y, window, what)) {
                 val front = inFront(); val at = SystemClock.uptimeMillis()

@@ -164,6 +164,40 @@ public static class SelfTest
             Is(r.Done == 4, "all four should be marked done");
         });
 
+        await Test("learn", "a program that tells late where the cursor is", async () =>
+        {
+            // Such as Chrome on a slow PC: for a moment it still names the box before.
+            FlaUI.Core.AutomationElements.AutomationElement? told = null, real = null; long moved = 0; var one = new object();
+            Recorder.Focus = () =>
+            {
+                lock (one)
+                {
+                    if (Ui.Focused() is not { } f) return told;
+                    if (real == null || Ui.KeyOf(f) != Ui.KeyOf(real)) { real = f; moved = Environment.TickCount64; }
+                    if (Environment.TickCount64 - moved > 600) told = real;
+                    return told;
+                }
+            };
+            try
+            {
+                foreach (var tab in new[] { false, true })
+                {
+                    await Open("form", "Order form");
+                    var steps = await Lesson(async () =>
+                    {
+                        async Task Next(string box) { if (tab) { Native.Press("Tab"); await Task.Delay(150); } else await UserClick("Order form", box, ControlType.Edit); }
+                        await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
+                        await Next("Amount"); await UserTypes("1500"); if (tab) await Task.Delay(700);
+                        await Next("PIN"); await UserTypes("hunter77");
+                        await UserClick("Order form", "Save entry", ControlType.Button);
+                    });
+                    Same("Asha Rao in Full name, 1500 in Amount, " + (tab ? "" : "PIN, ") + "AskMe, Save entry", string.Join(", ", steps.Where(s => s.Kind != StepKind.Key).Select(s => s.Kind == StepKind.Type ? $"{s.Text} in {s.Target?.Name}" : s.Kind == StepKind.Click ? s.Target!.Name : s.Kind.ToString())));
+                    Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
+                }
+            }
+            finally { Recorder.Focus = Ui.Focused; }
+        });
+
         await Test("learn", "messages that pop up over the buttons", async () =>
         {
             var log = await Open("form", "Order form"); var h = await Window("Order form");

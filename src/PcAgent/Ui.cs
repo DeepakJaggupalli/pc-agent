@@ -52,7 +52,7 @@ public static partial class Ui
     static AutomationElement? Parent(AutomationElement e) => Try<AutomationElement?>(() => e.Parent, null);
     static bool IsOn(AutomationElement e) => Try(() => e.Properties.IsEnabled.ValueOrDefault, true);
     /// <summary>Windows gives every control its own number.</summary>
-    static string KeyOf(AutomationElement e) => Try(() => string.Join((char)46, e.Properties.RuntimeId.ValueOrDefault ?? []), "");
+    public static string KeyOf(AutomationElement e) => Try(() => string.Join((char)46, e.Properties.RuntimeId.ValueOrDefault ?? []), "");
 
     public static AutomationElement? At(int x, int y) => Try<AutomationElement?>(() => Uia.FromPoint(new System.Drawing.Point(x, y)), null);
     public static AutomationElement? Focused() => Try<AutomationElement?>(() => Uia.FocusedElement(), null);
