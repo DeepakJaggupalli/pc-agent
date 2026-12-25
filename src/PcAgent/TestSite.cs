@@ -77,6 +77,7 @@ sealed class TestSite : IDisposable
                     <datalist id=names><option>Bala Iyer<option>Bala Krishnan<option>Bala Murali<option>Bala Rao<option>Bala Subramanian<option>Balan Nair</datalist>
                     """ + $"<p>{_saved.Count} saved</p>",
                 "dates" => "<title>Leave requests</title><form method=post><p><label>Start date <input type=date name=d></label></p><p><label>Reason <input name=a></label></p><p><button>Save</button></p></form>" + $"<p>{_saved.Count} saved</p>",
+                "logon" => "<title>Customer portal</title><form method=post><p><label>User name<br><input name=u></label></p><p><label>Password<br><input type=password name=p></label></p><p><button>Log on</button></p></form>",
                 // Saves in the background and empties its boxes only when the answer comes.
                 "ajax" => """
                     <title>Quick entry</title><p><label>Full name<br><input id=n list=names></label></p><p><label>Amount<br><input id=a></label></p><p><button onclick="save()">Add entry</button></p><p id=o></p>

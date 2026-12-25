@@ -391,6 +391,27 @@ public static class SelfTest
             Same("Asha/10 ; Bala/20 ; Chitra/30 ; Dev/40", site.Saved);
         });
 
+        await Test("web", "a password typed in Chrome is never saved", async () =>
+        {
+            using var site = new TestSite(slow: 300);
+            await Browse("logon", "Customer portal");
+            foreach (var tab in new[] { true, false })
+            {
+                var steps = await Lesson(async () =>
+                {
+                    await UserClick("Customer portal", "User name", ControlType.Edit); await UserTypes("asha");
+                    if (tab) { Native.Press("Tab"); await Task.Delay(60); } else await UserClick("Customer portal", "Password", ControlType.Edit);
+                    await UserTypes("hunter77");
+                    await UserClick("Customer portal", "Log on", ControlType.Button);
+                });
+                Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
+                Is(steps.Any(s => s.Kind == StepKind.AskMe), "it should ask the user to type the password");
+                Is(steps.Any(s => s.Kind == StepKind.Type && s.Text == "asha" && s.Target!.Name == "User name"), "the user name should be learned");
+                await Task.Delay(1500);
+            }
+            Same("asha/hunter77 ; asha/hunter77", site.Saved);
+        });
+
         await Test("web", "a slow website with suggestions: nothing typed is lost", async () =>
         {
             using var site = new TestSite();
