@@ -15,6 +15,7 @@ public static partial class Learner
 
     static string Label(Step s)
     {
+        if (s.Target != null && Ui.CellOf(s.Target) is { Length: > 0 } cell) return "Column " + Regex.Replace(cell, "[^A-Z]", "");
         var n = s.Target?.Name ?? "";
         if (n == "" || n == s.Text) n = s.Target?.AutomationId ?? "";
         n = Regex.Replace(n, @"[{}\r\n\t]", " ").Trim(' ', '*', ':', '.');
@@ -66,7 +67,9 @@ public static partial class Learner
         // The step that picks the item: a button that every row has, such as "Approve", or else a click on a row.
         var rows = r.Steps.Where(s => IsClick(s) && s.Target is { RowType: not "" }).ToList();
         var first = rows.FirstOrDefault(s => s.Target is { SameInEachRow: true } t && (t.Name != "" || t.Type is "CheckBox" or "Button" or "Hyperlink" or "Image"))
-            ?? rows.FirstOrDefault(s => s.Target!.RowType == "DataItem" || r.Columns.Count == 0);
+            ?? rows.FirstOrDefault(s => s.Target!.RowType == "DataItem" || r.Columns.Count == 0)
+            // A sheet can be filled in with the keyboard alone.
+            ?? r.Steps.FirstOrDefault(s => s.Kind == StepKind.Type && s.Target != null && Ui.CellOf(s.Target) != "");
         if (first != null)
             foreach (var s in r.Steps.Where(s => (IsClick(s) || s.Kind == StepKind.Type) && s.Target is { RowType: not "" } t && SameList(t, first.Target!) && t.RowIndex == first.Target!.RowIndex))
                 s.Follow = Follow.Next;
@@ -100,8 +103,12 @@ public static partial class Learner
                 }
                 else if (col != null) row[col] = b.Text;
                 else { col = AddColumn(r, Label(s), was); s.Text = "{" + col + "}"; row[col] = b.Text; }
-                // A box in each row of a list.
-                if (s.Target is { RowType: not "" } box && b.Target is { RowType: not "" } box2 && (Ui.IsCell(box.Name) ? Ui.IsCell(box2.Name) && Ui.NextCell(box.Name, 1) == box2.Name : SameList(box, box2) && box2.RowIndex == box.RowIndex + 1)) { s.Follow = Follow.Next; Second(box, box2); }
+                // A cell of a sheet, or a box in each row of a list.
+                if (s.Target is { RowType: not "" } box && b.Target is { RowType: not "" } box2)
+                {
+                    if (Ui.CellOf(box) is { Length: > 0 } cell) s.Follow = Ui.NextCell(cell, 1) == Ui.CellOf(box2) ? Follow.Next : Follow.Same;
+                    else if (SameList(box, box2) && box2.RowIndex == box.RowIndex + 1) { s.Follow = Follow.Next; Second(box, box2); }
+                }
                 continue;
             }
             if (!IsClick(s) || s.Target is not { ByPosition: false } t || b.Target is not { ByPosition: false } u) continue;

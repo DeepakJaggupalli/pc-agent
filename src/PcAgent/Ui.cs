@@ -184,8 +184,9 @@ public static partial class Ui
             ?? Scan(root).FirstOrDefault(i => i.Name.Contains(name, StringComparison.OrdinalIgnoreCase))?.El;
     }
 
-    /// <summary>Raised when one of our own small windows covers the thing to click, so it can move away.</summary>
-    public static event Action? InTheWay;
+    /// <summary>Set by the strip that shows how far a job is. It moves away when it is at this point, and says so.</summary>
+    public static Func<int, int, bool>? InTheWay;
+    static void Clear(int x, int y) { if (InTheWay?.Invoke(x, y) == true) Thread.Sleep(200); }
 
     public static (int x, int y) Centre(AutomationElement el)
     {
@@ -213,7 +214,7 @@ public static partial class Ui
     {
         if (!IsOn(el)) throw new InvalidOperationException($"\"{NameOf(el)}\" is greyed out.");
         if (Native.IsIconic(window)) Native.BringToFront(window);
-        var (x, y) = Centre(el);
+        var (x, y) = Centre(el); Clear(x, y);
         // An open menu or drop-down closes when another window comes forward, so do that only when something covers it.
         if (Top(x, y) != window) { Native.BringToFront(window); (x, y) = Centre(el); }
         Native.MoveTo(x, y); Thread.Sleep(50);
@@ -231,7 +232,7 @@ public static partial class Ui
                 last(); last = null; // that took a moment, so look once more
                 continue;
             }
-            (x, y) = now; Native.MoveTo(x, y); Thread.Sleep(60);
+            (x, y) = now; Clear(x, y); Native.MoveTo(x, y); Thread.Sleep(60);
         }
         ClickAt(window, x, y, NameOf(el), right, count);
     }
@@ -242,9 +243,22 @@ public static partial class Ui
         for (int n = 0; ; n++)
         {
             ClickOn(el, window);
-            for (int i = 0; i < 8; i++) { await Task.Delay(60, ct); if (!Elsewhere(el)) return; }
+            for (int i = 0; i < 8; i++) { await Task.Delay(60, ct); if (CursorIn(el) != false) return; }
+            // Now and then a click does not arrive. Then put the cursor there without the mouse.
+            Try(() => { el.Focus(); return 0; }, 0);
+            await Task.Delay(120, ct);
+            if (!Elsewhere(el)) return;
             if (n == 2) throw new InvalidOperationException($"I could not put the cursor into \"{NameOf(el)}\".");
         }
+    }
+
+    /// <summary>Whether the cursor is in this box, or nothing when the program does not really tell.</summary>
+    static bool? CursorIn(AutomationElement el)
+    {
+        if (Focused() is not { } f) return null;
+        if (Inside(f, KeyOf(el))) return true;
+        // The first option that a box with suggestions marks by itself, or a program that only names the whole page.
+        return TypeOf(f) is ControlType.ListItem or ControlType.MenuItem || Inside(el, KeyOf(f)) ? null : false;
     }
 
     /// <summary>True when the cursor is surely in another box.</summary>
@@ -259,8 +273,8 @@ public static partial class Ui
 
     public static void ClickAt(nint window, int x, int y, string what, bool right = false, int count = 1)
     {
+        Clear(x, y);
         var hit = Top(x, y);
-        if (hit != window && Native.Pid(hit) == Environment.ProcessId && Native.Pid(window) != Environment.ProcessId) { InTheWay?.Invoke(); Thread.Sleep(300); hit = Top(x, y); }
         if (hit != window && Native.Pid(hit) != Native.Pid(window))
             throw new InvalidOperationException($"Another window (\"{Native.Title(hit)}\") is covering \"{what}\".");
         Native.Click(x, y, right, count);

@@ -4,7 +4,16 @@ on:
     branches: [main]
     tags: ["v*"]
     paths: ['src/**', '.github/workflows/build.yml']
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: Only these tests, such as ["learn"]
+        type: string
+        default: ''
+      turns:
+        description: Each of them this often, such as [1,2,3], to find what fails only now and then
+        type: string
+        default: ''
 concurrency:
   group: build
   cancel-in-progress: true
@@ -31,7 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [basics, learn, teams, ai, chrome, pages, web, lists, phone]
+        group: ${{ fromJSON(inputs.groups || '["basics","learn","teams","ai","chrome","pages","web","lists","phone"]') }}
+        turn: ${{ fromJSON(inputs.turns || '[1]') }}
     steps:
       - uses: actions/setup-dotnet@v5
         with:
@@ -52,7 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test-${{ matrix.group }}
+          name: test-${{ matrix.group }}${{ matrix.turn > 1 && format('-{0}', matrix.turn) || '' }}
           path: |
             test
             !test/data

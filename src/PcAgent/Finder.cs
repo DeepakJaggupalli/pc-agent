@@ -21,7 +21,8 @@ public static partial class Ui
         public Look Found(AutomationElement el, nint h, Action? take = null) { El = el; Window = h; Take = take; return this; }
     }
 
-    static string CellOf(Target t) => IsCell(t.AutomationId) ? t.AutomationId : IsCell(t.Name) ? t.Name : "";
+    /// <summary>The cell of a sheet that this is, such as A2, or nothing.</summary>
+    public static string CellOf(Target t) => IsCell(t.AutomationId) ? t.AutomationId : IsCell(t.Name) ? t.Name : "";
     public static bool IsBrowser(string process) => process.ToLowerInvariant() is "chrome" or "msedge" or "brave";
 
     // ---- learning what a row is ----

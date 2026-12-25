@@ -19,7 +19,12 @@ public static class SelfTest
     {
         public Func<string, string, string[], int> Pick = (_, _, _) => 0;
         public readonly List<string> Said = [];
-        public Task<int> Choose(string title, string text, params string[] options) { lock (Said) Said.Add($"ASKED {title}: {text.Replace('\n', ' ')} [{string.Join("/", options)}]"); return Task.FromResult(Pick(title, text, options)); }
+        public Task<int> Choose(string title, string text, params string[] options)
+        {
+            var where = title.StartsWith("I'm stuck") && Said.Count < 20 ? Where() : "";
+            lock (Said) { Said.Add($"ASKED {title}: {text.Replace('\n', ' ')} [{string.Join("/", options)}]"); if (where != "") Said.Add("   " + where); }
+            return Task.FromResult(Pick(title, text, options));
+        }
         public Task<string?> Text(string title, string text) { lock (Said) Said.Add($"ASKED {title}: {text}"); return Task.FromResult<string?>("typed answer"); }
         public void Tell(string title, string text) { lock (Said) Said.Add($"TOLD {title}: {text}"); }
     }
@@ -27,6 +32,15 @@ public static class SelfTest
     static readonly FakeAsk Ask = new();
     static readonly List<Process> Started = [];
     static string _out = "", _group = ""; static int _failed; static int _no;
+
+    /// <summary>What has the keyboard and what lies under the pointer, to see later why a job got stuck.</summary>
+    static string Where()
+    {
+        static string Say(nint h) { Native.GetWindowRect(h, out var r); return $"\"{Native.Title(h)}\" {Native.Class(h)} of {Native.Pid(h)} at {r.Left},{r.Top} to {r.Right},{r.Bottom}"; }
+        Native.GetCursorPos(out var p); var f = Ui.Focused(); var bar = App.TheBar.Window;
+        return $"in front: {Say(Native.GetForegroundWindow())}; keyboard: {(f == null ? "unknown" : $"{Ui.TypeOf(f)} \"{Ui.NameOf(f)}\"")}; pointer {p.X},{p.Y} (set to {Native.LastSet.x},{Native.LastSet.y}) over {Say(Native.GetAncestor(Native.WindowFromPoint(p), 2))}; strip: "
+            + bar.Dispatcher.Invoke(() => $"{bar.Left},{bar.Top} {bar.ActualWidth}x{bar.ActualHeight} {(bar.IsVisible ? "shown" : "hidden")}");
+    }
 
     static void Line(string s) => File.AppendAllText(Path.Combine(_out, "results.txt"), s + "\n");
     static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
@@ -43,7 +57,7 @@ public static class SelfTest
         {
             _failed++;
             Line($"FAIL  {name}: {e.Message}\n      {(e.StackTrace ?? "").Split('\n').FirstOrDefault(l => l.Contains("SelfTest") || l.Contains("PcAgent"))?.Trim()}");
-            lock (Ask.Said) foreach (var s in Ask.Said) Line("      " + s);
+            lock (Ask.Said) foreach (var s in Ask.Said.GroupBy(s => s)) Line("      " + s.Key + (s.Count() > 1 ? $"  ({s.Count()} times)" : ""));
             Shot($"fail-{_failed}.png", 0);
             foreach (var w in Native.Windows().Where(w => Started.Any(p => !p.HasExited && p.Id == Native.Pid(w))))
                 if (Ui.FromHandle(w) is { } root) foreach (var i in Ui.Scan(root).Take(45)) Line($"      | {i.Type} id={i.Id} \"{i.Name}\"{(i.Offscreen ? " hidden" : "")}");
@@ -267,6 +281,13 @@ public static class SelfTest
         TeamsBot.ProcessName = "ms-teams";
 
         await Test("ai", "AI instructions: uses the tools, asks before Delete, keeps to the rules", Ai);
+        await Test("ai", "reaches the real AI service", async () =>
+        {
+            // With a made-up key it gets no further than the door, so this costs nothing and does nothing.
+            Store.ApiKey = "sk-ant-made-up";
+            try { await Hub.Instruct("Fill in the form for Zed with 77 and tidy up"); } finally { Store.ApiKey = null; }
+            Is(Ask.Said.Any(s => s.Contains("The AI key was not accepted")), "it should say that the key is wrong");
+        });
         await Test("chrome", "Chrome: show a web form once, then do the rest", () => Chrome(false));
         await Test("chrome", "Chrome: show twice with a drop-down that changes", () => Chrome(true));
 
@@ -531,6 +552,7 @@ public static class SelfTest
                 foreach (var k in keys) { Is(Native.GetForegroundWindow() == window, "another window came to the front"); Native.Press(k); await Task.Delay(350); }
             }
             Put("A1", ["Name", "City"]); Put("D1", ["Order", "Status"], ["501", "Open"], ["502", "Open"], ["503", "Open"], ["504", "Open"], ["505", "Open"]); Put("G1", ["Customer", "Amount"], ["Asha", "10"], ["Bala", "20"], ["Chitra", "30"], ["Dev", "40"]);
+            void Print(Routine r) { foreach (var s in r.Steps) Line($"      | {s.Kind} \"{s.Text}\" {s.Follow}, {s.Target?.Type} id={s.Target?.AutomationId} \"{s.Target?.Name}\" {s.Target?.ClassName} replace={s.Replace}"); }
             x.Visible = true; Native.BringToFront(h); await Task.Delay(2500);
             foreach (var i in Ui.Scan(Ui.FromHandle(h)!, ControlType.DataItem).Take(8)) Line($"      | {i.Type} id={i.Id} \"{i.Name}\" {i.Class} {i.Area}");
 
@@ -538,7 +560,7 @@ public static class SelfTest
             {
                 Native.BringToFront(h);
                 var r = Learner.Build("Excel rows", await Lesson(async () => { await UserClick(title, "A2", ControlType.DataItem); await Keys(h, "Asha Rao", "Tab"); await Keys(h, "Hyderabad", "Enter"); }));
-                Line("      columns: " + string.Join(", ", r.Columns)); Learner.AddRows(r, "Ravi Kumar\tPune\nMeena Iyer\tChennai");
+                Print(r); Line("      columns: " + string.Join(", ", r.Columns)); Learner.AddRows(r, "Ravi Kumar\tPune\nMeena Iyer\tChennai");
                 await Hub.RunRoutine(r, r.Done);
                 Same("Asha Rao|Hyderabad,Ravi Kumar|Pune,Meena Iyer|Chennai", Has("A2", 3, 2));
             });
@@ -546,9 +568,17 @@ public static class SelfTest
             {
                 Native.BringToFront(h);
                 Task<List<Step>> Show(string cell) => Lesson(async () => { await UserClick(title, cell, ControlType.DataItem); await Keys(h, "Done", "Enter"); });
-                var r = Learner.Build("Excel status", await Show("E2")); Line("      " + Learner.Merge(r, await Show("E3"))); r.Times = 5; r.Columns.Clear();
+                var r = Learner.Build("Excel status", await Show("E2")); Line("      " + Learner.Merge(r, await Show("E3"))); Print(r); r.Times = 5; r.Columns.Clear();
                 await Hub.RunRoutine(r, r.Done);
                 Same("501|Done,502|Done,503|Done,504|Done,505|Done,|", Has("D2", 6, 2));
+            });
+            await Test("excel", "goes on when only the keyboard was used", async () =>
+            {
+                Native.BringToFront(h); sheet.Range["J2"].Select(); await Task.Delay(400);
+                var r = Learner.Build("Excel keys", await Lesson(async () => { await Keys(h, "one", "Tab"); await Keys(h, "1", "Enter"); }));
+                Print(r); Learner.AddRows(r, "two\t2\nthree\t3");
+                await Hub.RunRoutine(r, r.Done);
+                Same("one|1,two|2,three|3", Has("J2", 3, 2));
             });
             await Test("excel", "copies from Excel into another program", async () =>
             {

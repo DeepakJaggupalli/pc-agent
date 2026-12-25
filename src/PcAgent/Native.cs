@@ -17,6 +17,7 @@ public static class Native
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] static extern nint GetWindow(nint h, uint cmd);
     [DllImport("user32.dll")] static extern int GetWindowLong(nint h, int i);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
@@ -127,6 +128,10 @@ public static class Native
         if (max) ShowWindow(h, 3);
     }
 
+    static (int x, int y, long at) _clicked;
+    /// <summary>How long a click here would still count as the second half of a double click.</summary>
+    public static int SoonAgain((int x, int y) p) => Math.Abs(p.x - _clicked.x) > 8 || Math.Abs(p.y - _clicked.y) > 8 ? 0 : (int)Math.Max(0, _clicked.at + GetDoubleClickTime() + 30 - Environment.TickCount64);
+
     public static void Click(int x, int y, bool right = false, int count = 1)
     {
         bool there = LastSet == (x, y);
@@ -136,6 +141,7 @@ public static class Native
             Mouse(right ? 0x8u : 0x2u); Thread.Sleep(30); Mouse(right ? 0x10u : 0x4u);
             if (i + 1 < count) Thread.Sleep(60);
         }
+        _clicked = (x, y, Environment.TickCount64);
     }
 
     public static void Wheel(int notches) => Mouse(0x800, unchecked((uint)(notches * 120)));

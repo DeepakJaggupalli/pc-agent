@@ -25,6 +25,8 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
         public Filled? Opened;
         /// <summary>The button pressed by the last step.</summary>
         public string Pressed = "";
+        /// <summary>The last step was a single click.</summary>
+        public bool Clicked;
         /// <summary>What was filled in for the item before this one.</summary>
         public Dictionary<string, string>? Last;
         /// <summary>Whether the page empties this box after an item is done.</summary>
@@ -168,6 +170,7 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
         var button = Submits(s) ? t == null || s.Kind == StepKind.Key ? "key" : $"{t.Type}|{t.AutomationId}|{t.Name}" : "";
         bool rest = button != "" && mem.Pressed != "" && mem.Pressed != button;
         mem.Pressed = button;
+        bool clicked = mem.Clicked; mem.Clicked = false;
         await Ui.Loaded(ct);
         switch (s.Kind)
         {
@@ -176,9 +179,10 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
             case StepKind.Click or StepKind.DoubleClick or StepKind.RightClick:
                 if (t == null) throw new InvalidOperationException("This step does not say what to click.");
                 await ClickStep(t, s, turn, wait, rest, place, mem, ct);
+                mem.Clicked = s.Kind == StepKind.Click;
                 break;
             case StepKind.Type:
-                if (await TypeInto(t, s, text, turn, wait, place, mem, ct) is { } filled && s.Holds) mem.Boxes.Add(filled);
+                if (await TypeInto(t, s, text, turn, wait, place, clicked, mem, ct) is { } filled && s.Holds) mem.Boxes.Add(filled);
                 break;
             case StepKind.Key:
                 if (t != null) await InFront(t, wait, ct);
@@ -207,6 +211,12 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
     static async Task ClickStep(Target t, Step s, int turn, int wait, bool rest, Place? place, Memory mem, CancellationToken ct)
     {
         var (el, win) = await Ui.Find(t, s.Follow, turn, wait, ct, place);
+        // Two quick clicks on one spot count as a double click, which opens a row instead of choosing it.
+        if (el != null && t.Type is nameof(ControlType.ListItem) or nameof(ControlType.DataItem) or nameof(ControlType.TreeItem) && Native.SoonAgain(Ui.Centre(el!)) is > 0 and var ms)
+        {
+            await Task.Delay(ms, ct);
+            (el, win) = await Ui.Find(t, s.Follow, turn, wait, ct, place);
+        }
         if (rest) await Task.Delay(600, ct);
         bool right = s.Kind == StepKind.RightClick; int count = s.Kind == StepKind.DoubleClick ? 2 : 1;
         if (el == null)
@@ -257,7 +267,7 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
         return false;
     }
 
-    static async Task<Filled?> TypeInto(Target? t, Step s, string text, int turn, int wait, Place? place, Memory mem, CancellationToken ct)
+    static async Task<Filled?> TypeInto(Target? t, Step s, string text, int turn, int wait, Place? place, bool clicked, Memory mem, CancellationToken ct)
     {
         AutomationElement? el = null; nint win = 0;
         bool box = false; string before = "";
@@ -268,7 +278,8 @@ public class Runner(IAsk ask, TeamsBot teams, Func<string, CancellationToken, Ta
             box = t!.Type != nameof(ControlType.DataItem);
             if (box && el != null && await Emptied(s, t, el, mem, ct)) { await Ui.Loaded(ct); (el, win) = await Ui.Find(t, s.Follow, turn, wait, ct, place); }
             if (el != null && box) { before = Ui.Value(el) ?? ""; await Ui.ClickInto(el, win, ct); }
-            else if (el != null) { Ui.ClickOn(el, win); await Task.Delay(120, ct); }
+            // A cell that was just clicked stays as it is: a second click would open it, and Excel would add to the old text instead of replacing it.
+            else if (el != null && !(clicked && Native.GetForegroundWindow() == win && Native.LastSet == Ui.Centre(el))) { Ui.ClickOn(el, win); await Task.Delay(120, ct); }
         }
         else if (t != null) await InFront(t, wait, ct);
         bool soft = t != null && ChatApps.Contains(t.Process);

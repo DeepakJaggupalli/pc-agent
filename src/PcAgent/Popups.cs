@@ -242,7 +242,12 @@ public class Bar
         };
         Engine.OnStatus += s => On(() => _text.Text = s);
         Engine.OnChange += () => On(Refresh);
-        Ui.InTheWay += () => _w.Dispatcher.Invoke(() => { _bottom = !_bottom; Place(); });
+        Ui.InTheWay = (x, y) => _w.Dispatcher.Invoke(() =>
+        {
+            if (!_w.IsVisible || !Native.GetWindowRect(new WindowInteropHelper(_w).Handle, out var r) || x < r.Left - 3 || x > r.Right + 3 || y < r.Top - 3 || y > r.Bottom + 3) return false;
+            _bottom = !_bottom; Place();
+            return true;
+        });
     }
 
     void On(Action a) => _w.Dispatcher.BeginInvoke(a);

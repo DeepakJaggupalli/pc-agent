@@ -96,7 +96,7 @@ Anything else, such as "find three demo courses and compare them", uses Claude. 
 
 ## Build and test
 
-GitHub Actions builds both apps and tests them like a person would: on Windows with real windows and Chrome, and on emulated phones from Android 5 to 17. The tests fill in forms, tick off lists and answer messages, then check that every item was done once and in order. Teams and the AI are replaced by stand-ins, so no message is ever sent. One phone test knocks at the real AI service with a made-up key, to see that every Android version can reach it.
+GitHub Actions builds both apps and tests them like a person would: on Windows with real windows and Chrome, and on emulated phones from Android 5 to 17. The tests fill in forms, tick off lists and answer messages, then check that every item was done once and in order. Teams and the AI are replaced by stand-ins, so no message is ever sent. One test in each app knocks at the real AI service with a made-up key, to see that it can be reached.
 
 ```
 dotnet publish src/PcAgent -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o out
