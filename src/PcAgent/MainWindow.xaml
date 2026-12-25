@@ -1,0 +1,310 @@
+<Window x:Class="PcAgent.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PC Agent" Icon="app.ico" Width="1140" Height="770" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style x:Key="H1" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="26"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="H2" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,22,0,8"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="Sub" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,0,0,14"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="Lbl" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,10,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="Glyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/><Setter Property="FontSize" Value="16"/>
+            <Setter Property="Margin" Value="4,0,12,0"/><Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="216"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <DockPanel Margin="10,16,6,12">
+            <TextBlock DockPanel.Dock="Bottom" x:Name="KeysHint" Style="{StaticResource Sub}" FontSize="12" Margin="8,0,4,0"/>
+            <ListBox x:Name="Nav" SelectionChanged="Nav_Changed" BorderThickness="0" Background="Transparent" FontSize="14">
+                <ListBoxItem Tag="PageDo" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE945;"/><TextBlock Text="Do it"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageTeach" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8EE;"/><TextBlock Text="Show and repeat"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageTeams" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8BD;"/><TextBlock Text="Teams"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageStart" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;"/><TextBlock Text="When I sign in"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageSchedule" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE787;"/><TextBlock Text="Schedule"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageHistory" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81C;"/><TextBlock Text="History and tidy-up"/></StackPanel></ListBoxItem>
+                <ListBoxItem Tag="PageSettings" Padding="8,10"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/><TextBlock Text="Settings"/></StackPanel></ListBoxItem>
+            </ListBox>
+        </DockPanel>
+
+        <Grid Grid.Column="1" x:Name="Pages" Margin="22,20,26,18">
+
+            <Grid x:Name="PageDo">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource H1}" Text="What should I do?"/>
+                <TextBlock Grid.Row="1" x:Name="AiHint" Style="{StaticResource Sub}"/>
+                <TextBox Grid.Row="2" x:Name="Box" Height="96" FontSize="16" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="10,8" PreviewKeyDown="Box_KeyDown" AutomationProperties.Name="Instruction"/>
+                <WrapPanel Grid.Row="3" Margin="0,12,0,4">
+                    <Button x:Name="GoButton" Content="Do it" Click="Go_Click" Style="{DynamicResource AccentButtonStyle}" MinWidth="96" Margin="0,0,8,8"/>
+                    <Button x:Name="TalkButton" Content="Speak" Click="Talk_Click" MinWidth="86" Margin="0,0,8,8"/>
+                    <Button x:Name="StopButton" Content="Stop" Click="Stop_Click" MinWidth="86" Margin="0,0,20,8" IsEnabled="False"/>
+                    <Button x:Name="KeepButton" Content="Keep these steps as a routine" Click="Keep_Click" Margin="0,0,8,8" Visibility="Collapsed"/>
+                </WrapPanel>
+                <StackPanel Grid.Row="4" x:Name="Tries" Margin="0,0,0,8">
+                    <TextBlock Style="{StaticResource Sub}" Text="For example" Margin="0,4,0,6"/>
+                    <WrapPanel>
+                        <Button Content="Message Ravi: I will be 10 minutes late" Click="Try_Click" Margin="0,0,8,8"/>
+                        <Button Content="Open chrome and teams" Click="Try_Click" Margin="0,0,8,8"/>
+                        <Button Content="Open chrome, find three demo courses on Excel and compare them" Click="Try_Click" Margin="0,0,8,8"/>
+                    </WrapPanel>
+                </StackPanel>
+                <Grid Grid.Row="5">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto" MaxHeight="230"/><RowDefinition/></Grid.RowDefinitions>
+                    <TextBlock x:Name="AnswerHead" Style="{StaticResource H2}" Text="Answer" Visibility="Collapsed" Margin="0,8,0,6"/>
+                    <TextBox Grid.Row="1" x:Name="Answer" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Padding="10,8"/>
+                    <DockPanel Grid.Row="2">
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource H2}" Text="What I'm doing" Margin="0,12,0,6"/>
+                        <ListBox x:Name="Steps" FontSize="13" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    </DockPanel>
+                </Grid>
+            </Grid>
+
+            <Grid x:Name="PageTeach" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource H1}" Text="Show and repeat"/>
+                <TextBlock Grid.Row="1" Style="{StaticResource Sub}" Text="Do a job once while I watch. I learn the clicks and typing, then do the 2nd, 3rd and all the rest. Show it a second time if you want me to be sure what changes."/>
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <DockPanel Margin="0,0,16,0">
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                            <Button Content="New" Click="NewRoutine_Click" Margin="0,0,8,0"/>
+                            <Button Content="Copy" Click="CopyRoutine_Click" Margin="0,0,8,0"/>
+                            <Button Content="Delete" Click="DeleteRoutine_Click"/>
+                        </WrapPanel>
+                        <ListBox x:Name="Routines" SelectionChanged="Routines_Changed" FontSize="14"/>
+                    </DockPanel>
+                    <TextBlock Grid.Column="1" x:Name="NoRoutine" Style="{StaticResource Sub}" Text="Press New to teach me your first job." VerticalAlignment="Top" Margin="4,8,0,0"/>
+                    <Grid Grid.Column="1" x:Name="RoutineArea" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <TextBox x:Name="RName" FontSize="16" LostFocus="RName_Done" AutomationProperties.Name="Routine name"/>
+                        <WrapPanel Grid.Row="1" Margin="0,12,0,4">
+                            <Button x:Name="ShowOnce" Content="Show me the job" Click="Show_Click" Margin="0,0,8,8"/>
+                            <Button x:Name="ShowTwice" Content="Show it a second time" Click="ShowTwice_Click" Margin="0,0,8,8"/>
+                            <Button x:Name="RunButton" Content="Do the rest" Click="Run_Click" Style="{DynamicResource AccentButtonStyle}" Margin="0,0,16,8"/>
+                            <TextBlock Style="{StaticResource Lbl}" Text="Start from item" Margin="0,0,8,8"/>
+                            <TextBox x:Name="FromBox" Width="58" Margin="0,0,0,8" LostFocus="From_Done" AutomationProperties.Name="Start from item"/>
+                        </WrapPanel>
+                        <TextBlock Grid.Row="2" x:Name="RInfo" Style="{StaticResource Sub}" Margin="0,0,0,8"/>
+                        <TabControl Grid.Row="3" x:Name="Tabs">
+                            <TabItem Header="Items">
+                                <DockPanel Margin="0,10,0,0">
+                                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                        <Button Content="Paste from Excel" Click="Paste_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Clear the list" Click="ClearItems_Click" Margin="0,0,8,0"/>
+                                    </WrapPanel>
+                                    <TextBlock DockPanel.Dock="Top" x:Name="ItemsHint" Style="{StaticResource Sub}" FontSize="13" Margin="0,0,0,8"/>
+                                    <DataGrid x:Name="ItemsGrid" AutoGenerateColumns="False" CanUserAddRows="True" HeadersVisibility="Column" CanUserSortColumns="False" CellEditEnding="Items_Edited"/>
+                                </DockPanel>
+                            </TabItem>
+                            <TabItem Header="Steps">
+                                <DockPanel Margin="0,10,0,0">
+                                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                        <ComboBox x:Name="KindBox" MinWidth="170" Margin="0,0,8,0" DisplayMemberPath="Value" SelectedValuePath="Key"/>
+                                        <Button Content="Add step" Click="AddStep_Click" Margin="0,0,16,0"/>
+                                        <Button Content="Move up" Click="Up_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Move down" Click="Down_Click" Margin="0,0,8,0"/>
+                                        <Button Content="Remove" Click="RemoveStep_Click"/>
+                                    </WrapPanel>
+                                    <DataGrid x:Name="StepsGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" CanUserSortColumns="False">
+                                        <DataGrid.Columns>
+                                            <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="46"/>
+                                            <DataGridTextColumn Header="Action" Binding="{Binding KindName, Mode=OneWay}" IsReadOnly="True" Width="112"/>
+                                            <DataGridTextColumn Header="Text or button" Binding="{Binding Detail}" Width="*"/>
+                                            <DataGridTextColumn Header="Where" Binding="{Binding Where, Mode=OneWay}" IsReadOnly="True" Width="170"/>
+                                            <DataGridComboBoxColumn x:Name="FollowCol" Header="On the next item" SelectedValueBinding="{Binding Follow, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Key" DisplayMemberPath="Value" Width="160"/>
+                                            <DataGridCheckBoxColumn Header="Ask me" Binding="{Binding AskFirst, UpdateSourceTrigger=PropertyChanged}" Width="66"/>
+                                            <DataGridTextColumn Header="Wait (ms)" Binding="{Binding WaitMs}" Width="76"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </DockPanel>
+                            </TabItem>
+                            <TabItem Header="How it repeats">
+                                <StackPanel Margin="0,14,0,0">
+                                    <CheckBox Content="Let me check the first one before you do the rest" IsChecked="{Binding CheckFirst}" Margin="0,0,0,10"/>
+                                    <CheckBox Content="Keep going until there are no more items in the list on screen" IsChecked="{Binding UntilNoMore}" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Lbl}" Text="When nothing is typed, how many in total (including the ones you showed)"/>
+                                        <TextBox Text="{Binding Times}" Width="70" AutomationProperties.Name="How many in total"/>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource Sub}" Margin="0,18,0,0" Text="You can use these in any text: {n} for the item number, {date}, {time}, {today}, {summary}, or a column name in curly brackets."/>
+                                </StackPanel>
+                            </TabItem>
+                        </TabControl>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <DockPanel x:Name="PageTeams" Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource H1}" Text="Teams"/>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Send a message and let me watch for the answer. I check the name on the chat before sending."/>
+                <Grid DockPanel.Dock="Top">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <ComboBox x:Name="Who" IsEditable="True" Margin="0,0,10,0" VerticalAlignment="Top" AutomationProperties.Name="Person"/>
+                    <TextBox Grid.Column="1" x:Name="What" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="34" MaxHeight="120" Margin="0,0,10,0" AutomationProperties.Name="Message"/>
+                    <Button Grid.Column="2" Content="Send" Click="Send_Click" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" VerticalAlignment="Top"/>
+                </Grid>
+                <StackPanel DockPanel.Dock="Top" x:Name="TeamsOptions" Margin="0,18,0,0">
+                    <CheckBox Content="Watch for replies and tell me" IsChecked="{Binding WatchTeams}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Read replies out loud straight away" IsChecked="{Binding ReadAloud}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Tell me about messages from everyone, not only the people below" IsChecked="{Binding WatchEveryone}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Ask me before sending" IsChecked="{Binding AskBeforeSending}" Margin="0,0,0,6"/>
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Top" x:Name="Listening" Style="{StaticResource Sub}" Margin="0,8,0,0" FontSize="13"/>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource H2}" Text="People"/>
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                    <Button Content="Add a person" Click="AddPerson_Click" Margin="0,0,8,0"/>
+                    <Button Content="Remove" Click="RemovePerson_Click" Margin="0,0,8,0"/>
+                    <Button Content="Try the pop-up" Click="TryPopup_Click"/>
+                </WrapPanel>
+                <DataGrid x:Name="People" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn Header="Work email (opens the exact chat)" Binding="{Binding Email}" Width="1.4*"/>
+                        <DataGridCheckBoxColumn Header="Watch" Binding="{Binding Watch, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
+                        <DataGridCheckBoxColumn Header="Send without asking" Binding="{Binding Trusted, UpdateSourceTrigger=PropertyChanged}" Width="150"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+
+            <DockPanel x:Name="PageStart" Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource H1}" Text="When I sign in"/>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Open the windows you want, place them how you like, then save them here. I open them again, in the same places, when you sign in."/>
+                <CheckBox DockPanel.Dock="Top" x:Name="AutoStart" Content="Start PC Agent when I sign in to Windows" Click="AutoStart_Click" Margin="0,0,0,6"/>
+                <CheckBox DockPanel.Dock="Top" x:Name="AutoOpen" Content="Then open the things below" IsChecked="{Binding OpenThingsAtStart}" Margin="0,0,0,14"/>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button Content="Save what is open now" Click="Capture_Click" Style="{DynamicResource AccentButtonStyle}" Margin="0,0,8,0"/>
+                    <Button Content="Open them now" Click="Restore_Click" Margin="0,0,16,0"/>
+                    <Button Content="Add" Click="AddStart_Click" Margin="0,0,8,0"/>
+                    <Button Content="Remove" Click="RemoveStart_Click"/>
+                </WrapPanel>
+                <DataGrid x:Name="StartGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
+                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn Header="App, website, folder or file" Binding="{Binding Open}" Width="1.5*"/>
+                        <DataGridCheckBoxColumn Header="Full screen" Binding="{Binding Maximised, UpdateSourceTrigger=PropertyChanged}" Width="92"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+
+            <DockPanel x:Name="PageSchedule" Visibility="Collapsed">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource H1}" Text="Schedule"/>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Run a routine at a set time. The laptop must be on and unlocked. You get 15 seconds to skip it."/>
+                <CheckBox DockPanel.Dock="Top" x:Name="SchedulesOn" Content="Schedules are on" IsChecked="{Binding Schedules}" Margin="0,0,0,14"/>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <Button Content="Add" Click="AddSchedule_Click" Margin="0,0,8,0"/>
+                    <Button Content="Remove" Click="RemoveSchedule_Click"/>
+                </WrapPanel>
+                <DataGrid x:Name="ScheduleGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
+                        <DataGridComboBoxColumn x:Name="RoutineCol" Header="Routine" SelectedItemBinding="{Binding Routine, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                        <DataGridTextColumn Header="Time (24-hour)" Binding="{Binding Time}" Width="120"/>
+                        <DataGridTextColumn Header="Days" Binding="{Binding Days}" Width="240"/>
+                        <DataGridTextColumn Header="Last run" Binding="{Binding LastRun, Mode=OneWay}" IsReadOnly="True" Width="100"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+
+            <Grid x:Name="PageHistory" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <TextBlock Style="{StaticResource H1}" Text="History and tidy-up"/>
+                <TextBlock Grid.Row="1" x:Name="Today" Style="{StaticResource Sub}"/>
+                <TextBox Grid.Row="2" x:Name="Log" IsReadOnly="True" FontFamily="Consolas" FontSize="12.5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
+                <StackPanel Grid.Row="3">
+                    <TextBlock Style="{StaticResource H2}" Text="Tidy a folder"/>
+                    <TextBlock Style="{StaticResource Sub}" Margin="0,0,0,8" Text="Moves loose files into folders such as Pictures, Documents and Installers. Nothing is deleted, and you can undo it."/>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Tidy" Click="Tidy_Click" Margin="8,0,8,0"/>
+                            <Button Content="Undo last tidy" Click="Undo_Click"/>
+                        </StackPanel>
+                        <TextBox x:Name="TidyBox" LostFocus="TidyBox_Done" AutomationProperties.Name="Folder to tidy"/>
+                    </DockPanel>
+                </StackPanel>
+            </Grid>
+
+            <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,14,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Settings"/>
+
+                    <TextBlock Style="{StaticResource H2}" Text="AI for free instructions" Margin="0,12,0,8"/>
+                    <CheckBox Content="Use AI for instructions I don't understand on my own" IsChecked="{Binding UseAi}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Let the AI see pictures of the window when names are not enough" IsChecked="{Binding AiScreenshots}" Margin="0,0,0,10"/>
+                    <TextBlock Style="{StaticResource Sub}" FontSize="13" Margin="0,0,0,8" Text="Create a key at platform.claude.com under API keys. It is paid by use and stored encrypted on this PC. For each AI step, the text (or picture) of the window being used is sent to Anthropic."/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                        <PasswordBox x:Name="KeyBox" Width="320" Margin="0,0,8,0" AutomationProperties.Name="AI key"/>
+                        <Button Content="Save key" Click="SaveKey_Click" Margin="0,0,8,0"/>
+                        <Button Content="Check it" Click="CheckKey_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="KeyInfo" Style="{StaticResource Sub}" FontSize="13" Margin="0,0,0,8"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="42"/></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Lbl}" Text="Model (Opus is best, Haiku is cheapest)"/>
+                        <ComboBox Grid.Column="1" x:Name="ModelBox" SelectedValue="{Binding Model}" SelectedValuePath="Key" DisplayMemberPath="Value" VerticalAlignment="Center" AutomationProperties.Name="Model"/>
+                        <TextBlock Grid.Row="1" Style="{StaticResource Lbl}" Text="Most steps for one instruction"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding AiMaxTurns}" VerticalAlignment="Center" AutomationProperties.Name="Most steps"/>
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource H2}" Text="Safety"/>
+                    <CheckBox Content="Ask me before sending messages or pressing buttons such as Submit, Delete or Pay" IsChecked="{Binding AskBeforeSending}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Wait while I am using the mouse or keyboard" IsChecked="{Binding PauseWhenTouched}" Margin="0,0,0,10"/>
+                    <TextBlock Style="{StaticResource Lbl}" Text="Words on buttons that need a question first" Margin="0,0,0,6"/>
+                    <TextBox Text="{Binding SensitiveWords}" TextWrapping="Wrap" AutomationProperties.Name="Words that need a question"/>
+
+                    <TextBlock Style="{StaticResource H2}" Text="Shortcuts that work anywhere"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="42"/><RowDefinition Height="42"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Lbl}" Text="Stop everything"/><TextBox Grid.Column="1" Text="{Binding StopKey}" VerticalAlignment="Center" AutomationProperties.Name="Stop shortcut"/>
+                        <TextBlock Grid.Row="1" Style="{StaticResource Lbl}" Text="Open this window"/><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding OpenKey}" VerticalAlignment="Center" AutomationProperties.Name="Open shortcut"/>
+                        <TextBlock Grid.Row="2" Style="{StaticResource Lbl}" Text="Speak an instruction"/><TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TalkKey}" VerticalAlignment="Center" AutomationProperties.Name="Speak shortcut"/>
+                        <Button Grid.Row="3" Grid.Column="1" Content="Use these shortcuts" Click="Keys_Click" Margin="0,6,0,0"/>
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource H2}" Text="Voice and pop-ups"/>
+                    <CheckBox Content="Show pop-ups" IsChecked="{Binding Popups}" Margin="0,0,0,6"/>
+                    <CheckBox Content="Show the status strip while I work" IsChecked="{Binding ShowBar}" Margin="0,0,0,6"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="260"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="42"/><RowDefinition Height="42"/></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Lbl}" Text="Voice"/><ComboBox Grid.Column="1" x:Name="VoiceBox" SelectedItem="{Binding Voice}" VerticalAlignment="Center" AutomationProperties.Name="Voice"/>
+                        <Button Grid.Column="2" Content="Try" Click="TryVoice_Click" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" Style="{StaticResource Lbl}" Text="Speaking speed"/><Slider Grid.Row="1" Grid.Column="1" Minimum="-5" Maximum="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding VoiceSpeed}" VerticalAlignment="Center" AutomationProperties.Name="Speaking speed"/>
+                        <TextBlock Grid.Row="2" Style="{StaticResource Lbl}" Text="Tell me about notifications from"/><TextBox Grid.Row="2" Grid.Column="1" Text="{Binding WatchApps}" VerticalAlignment="Center" AutomationProperties.Name="Apps to watch" ToolTip="App names with commas, for example: Microsoft Teams, WhatsApp, Outlook"/>
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource H2}" Text="Speed and browser"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="42"/><RowDefinition Height="42"/></Grid.RowDefinitions>
+                        <TextBlock Style="{StaticResource Lbl}" Text="Pause between steps (milliseconds)"/><TextBox Grid.Column="1" Text="{Binding StepDelayMs}" VerticalAlignment="Center" AutomationProperties.Name="Pause between steps"/>
+                        <TextBlock Grid.Row="1" Style="{StaticResource Lbl}" Text="Look for a button for up to (seconds)"/><TextBox Grid.Row="1" Grid.Column="1" Text="{Binding FindTimeoutSec}" VerticalAlignment="Center" AutomationProperties.Name="Look for a button for"/>
+                        <TextBlock Grid.Row="2" Style="{StaticResource Lbl}" Text="Open websites in"/><ComboBox Grid.Row="2" Grid.Column="1" x:Name="BrowserBox" SelectedItem="{Binding Browser}" VerticalAlignment="Center" AutomationProperties.Name="Browser"/>
+                    </Grid>
+
+                    <TextBlock Style="{StaticResource H2}" Text="My data"/>
+                    <CheckBox Content="Keep a history of what was done" IsChecked="{Binding KeepHistory}" Margin="0,0,0,10"/>
+                    <WrapPanel Margin="0,0,0,24">
+                        <Button Content="Save a backup" Click="Backup_Click" Margin="0,0,8,0"/>
+                        <Button Content="Load a backup" Click="LoadBackup_Click" Margin="0,0,8,0"/>
+                        <Button Content="Open the data folder" Click="OpenData_Click"/>
+                    </WrapPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>
