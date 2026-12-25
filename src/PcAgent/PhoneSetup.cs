@@ -40,13 +40,23 @@ public static class PhoneSetup
 
             say("Switching on what it needs");
             _ = int.TryParse(await Sh("getprop ro.build.version.sdk"), out var api);
-            if (api >= 33) await Sh($"pm grant {Pkg} android.permission.POST_NOTIFICATIONS");
-            await Add(Sh, "enabled_accessibility_services", Hands);
-            await Sh("settings put secure accessibility_enabled 1");
-            if (api >= 27) await Sh($"cmd notification allow_listener {Ears}"); else await Add(Sh, "enabled_notification_listeners", Ears);
+            async Task SwitchOn()
+            {
+                if (api >= 33) await Sh($"pm grant {Pkg} android.permission.POST_NOTIFICATIONS");
+                await Add(Sh, "enabled_accessibility_services", Hands);
+                await Sh("settings put secure accessibility_enabled 1");
+                if (api >= 27) await Sh($"cmd notification allow_listener {Ears}"); else await Add(Sh, "enabled_notification_listeners", Ears);
+            }
+            await SwitchOn();
             await Sh($"am start -n {Pkg}/.MainActivity");
-            await Task.Delay(1500, ct);
-            bool hands = (await Sh("settings get secure enabled_accessibility_services")).Contains(Pkg), ears = (await Sh("settings get secure enabled_notification_listeners")).Contains(Pkg);
+            // When an older copy was removed just before, the phone may still be clearing up and forget all this again. So look a few times.
+            bool hands = false, ears = false;
+            for (int i = 0, good = 0; i < 12 && good < 3; i++)
+            {
+                await Task.Delay(1000, ct);
+                hands = (await Sh("settings get secure enabled_accessibility_services")).Contains(Pkg); ears = (await Sh("settings get secure enabled_notification_listeners")).Contains(Pkg);
+                if (hands && ears) good++; else { good = 0; await SwitchOn(); }
+            }
             Store.Log("Installed Phone Agent on a phone");
             return "Done. Phone Agent is open on the phone." + (hands && ears ? "" : " The phone did not let me switch everything on. Follow the steps on its first page.") + " You can switch USB debugging off again and take the cable out.";
         }

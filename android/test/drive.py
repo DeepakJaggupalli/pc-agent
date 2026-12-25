@@ -5,7 +5,7 @@ from urllib.parse import unquote
 
 OUT = os.environ.get("OUT", "phone-test"); os.makedirs(OUT, exist_ok=True)
 PKG = "app.phoneagent"; results = []; APK = sys.argv[1] if len(sys.argv) > 1 else "app-check.apk"
-PARTS = {"forms": ["sees_the_screen", "repeats_a_form", "starts_from", "takes_a_shared", "compose_form", "repeats_on_a_web_page", "carries_out", "reaches_the_ai", "shows_its_pages", "is_set_up"],
+PARTS = {"forms": ["sees_the_screen", "repeats_a_form", "starts_from", "takes_a_shared", "compose_form", "repeats_on_a_web_page", "carries_out", "reaches_the_ai", "shows_its_pages", "is_set_up", "the_published"],
          "lists": ["approves_a_list", "learns_from_two", "presses_every", "stops_at_once", "waits_while"],
          "apps": ["modern_list", "compose_list", "repeats_in_chrome", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text"]}
 only = PARTS.get(os.environ.get("PART", ""), [])
@@ -445,12 +445,33 @@ def is_set_up_over_the_cable():
     def add(setting, service):
         now = sh(f"settings get secure {setting}").strip(); now = "" if now == "null" else now
         if service not in now.split(":"): sh(f"settings put secure {setting} '{now + ':' + service if now else service}'")
-    if SDK >= 33: sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
-    add("enabled_accessibility_services", f"{PKG}/{PKG}.AgentService"); sh("settings put secure accessibility_enabled 1")
-    if SDK >= 27: sh(f"cmd notification allow_listener {PKG}/{PKG}.Listener")
-    else: add("enabled_notification_listeners", f"{PKG}/{PKG}.Listener")
-    sh(f"am start -n {PKG}/.MainActivity"); wait("both permissions", lambda: state()["service"] and state()["listener"], 30)
+    def switch_on():
+        if SDK >= 33: sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        add("enabled_accessibility_services", f"{PKG}/{PKG}.AgentService"); sh("settings put secure accessibility_enabled 1")
+        if SDK >= 27: sh(f"cmd notification allow_listener {PKG}/{PKG}.Listener")
+        else: add("enabled_notification_listeners", f"{PKG}/{PKG}.Listener")
+    switch_on(); sh(f"am start -n {PKG}/.MainActivity"); good = 0
+    # The phone may still be clearing up after the uninstall, and forget the permissions again.
+    for i in range(12):
+        time.sleep(1); good = good + 1 if all(PKG in sh(f"settings get secure {s}") for s in ("enabled_accessibility_services", "enabled_notification_listeners")) else 0
+        if good == 3: break
+        if not good: say("      the phone forgot the permissions, so they are switched on again"); switch_on()
+    wait("both permissions", lambda: state()["service"] and state()["listener"], 30)
     wait("the first page", lambda: find("What should I do?"), 10); assert not find("Let me see and tap"), "the first page still asks for the permission"; shot("after-cable")
+
+@test
+def the_published_app_starts():
+    """The very file that people download has no door for these tests, so this one looks at it from outside."""
+    adb("uninstall", PKG); time.sleep(1); out = adb("install", "-r", APK.replace("check/app-check", "release/app-release"), timeout=240); assert "Success" in out, out
+    adb("logcat", "-c"); sh(f"am start -n {PKG}/.MainActivity")
+    def inside(what, words): return re.search(words, sh(f"dumpsys {what}")) and True
+    def running():
+        sh(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.AgentService"); sh("settings put secure accessibility_enabled 1")
+        return inside("accessibility", r"Service\[label=Phone Agent")
+    wait("its first page", lambda: inside("activity activities", r"(Resumed|Focused)Activity\W.*" + re.escape(PKG) + r"/\.MainActivity"), 40)
+    wait("its service", running, 40, 2); time.sleep(4); shot("published")
+    bad = [l for l in adb("logcat", "-d", timeout=60).split("\n") if re.search(r"AndroidRuntime|VerifyError", l)]
+    assert not any("FATAL" in l or "VerifyError" in l for l in bad), "\n".join(bad[:12])
 
 # ---- getting the phone ready ----
 
