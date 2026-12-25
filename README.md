@@ -91,12 +91,13 @@ Anything else, such as "find three demo courses and compare them", uses Claude. 
 - Chat apps are used through their normal screens. If one changes its screen a lot, that part may need an update.
 - On the PC, programs that run as administrator cannot be controlled.
 - Before Android 7, the phone app can press buttons and fill in boxes, but not tap a bare spot on the screen. Android 5.0 also refuses to let it pick from a drop-down, so there the job asks you to do that step.
+- If you switch on Advanced Protection on Android 17, Android does not let apps like this see and tap.
 - On Android 5 and 6, keep Chrome and Android System WebView up to date in the Play Store. Filling in web pages could not be tested on those two.
 - On a work account, check that your company allows this kind of automation.
 
 ## Build and test
 
-GitHub Actions builds both apps and tests them like a person would: on Windows with real windows and Chrome, and on emulated phones from Android 5 to 17. The tests fill in forms, tick off lists and answer messages, then check that every item was done once and in order. Teams and the AI are replaced by stand-ins, so no message is ever sent. One test in each app knocks at the real AI service with a made-up key, to see that it can be reached.
+GitHub Actions builds both apps and tests them like a person would: on Windows with real windows and Chrome, and on emulated phones from Android 5 to 17. The tests fill in forms, tick off lists and answer messages, then check that every item was done once and in order. Teams and the AI are replaced by stand-ins, and text messages stay inside the emulated phone, so nobody ever gets a message. One test in each app knocks at the real AI service with a made-up key, to see that it can be reached.
 
 ```
 dotnet publish src/PcAgent -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o out

@@ -45,7 +45,7 @@ object People {
 /** Writes to someone on WhatsApp, Teams or by text message. It opens the chat with the text in it, then presses Send. */
 class Messenger(private val s: AgentService) {
     companion object {
-        val names = mapOf("whatsapp" to "WhatsApp", "teams" to "Teams", "sms" to "text message")
+        val names = mapOf("whatsapp" to "WhatsApp", "teams" to "Teams", "sms" to "Messages")
         fun app(c: Context, via: String): String? = when (via) {
             "whatsapp" -> listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { has(c, it) }
             "teams" -> "com.microsoft.teams".takeIf { has(c, it) }
@@ -90,9 +90,9 @@ class Messenger(private val s: AgentService) {
         val ways = Messenger.ways(s, p)
         var way = via.ifEmpty { p.via }
         if (way !in ways) {
-            if (way != "" && via != "") throw Stuck(if (app(s, way) == null) "${names[way]} is not on this phone." else "I have no ${if (way == "teams") "e-mail address" else "phone number"} for ${p.name}.")
+            if (way != "" && via != "") throw Stuck(if (app(s, way) == null) if (way == "sms") "I found no app for text messages on this phone." else "${names[way]} is not on this phone." else "I have no ${if (way == "teams") "e-mail address" else "phone number"} for ${p.name}.")
             if (ways.isEmpty()) throw Stuck(if (p.phone == "" && p.email == "") "I have no phone number or e-mail address for ${p.name}." else "I found no app on this phone to write to ${p.name} with. I can use WhatsApp, text messages, and Teams when I know their e-mail address.")
-            way = if (ways.size == 1) ways[0] else ways.getOrNull(Overlay.ask("How shall I write to ${p.name}?", "", *ways.map { names[it]!!.replaceFirstChar(Char::uppercase) }.toTypedArray())) ?: throw Declined("choosing an app")
+            way = if (ways.size == 1) ways[0] else ways.getOrNull(Overlay.ask("How shall I write to ${p.name}?", "", *ways.map { if (it == "sms") "Text message" else names[it]!! }.toTypedArray())) ?: throw Declined("choosing an app")
         }
         val name = names[way]!!
         if ((!sure || Store.prefs.askBeforeSending && !p.trusted) && !Overlay.yes(if (way == "sms") "Send this text message?" else "Send this on $name?", "To: ${p.name} (${if (way == "teams") p.email else p.phone})\n\n$message", "Send", "Don't send")) throw Declined("sending to ${p.name}")

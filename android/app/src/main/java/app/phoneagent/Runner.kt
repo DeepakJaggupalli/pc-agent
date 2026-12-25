@@ -225,7 +225,7 @@ class Runner(private val s: AgentService) {
     private fun inFront(t: Target) {
         if (t.app == "" || Screen.frontApp(s) == t.app) return
         Launcher.back(s, t.app); arrive(t.app)
-        if (Screen.frontApp(s) != t.app) throw Missing("the app this was shown in")
+        if (Screen.frontApp(s) != t.app) throw Stuck("I could not open ${Launcher.name(s, t.app)}. Open it yourself, then tap \"Try again\".")
     }
 
     /** A page that is still saving the last item may empty its boxes a moment later. Wait for that, or it would wipe the new text too. */
