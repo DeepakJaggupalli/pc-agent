@@ -105,10 +105,15 @@ public static class SelfTest
             if (hits.w != 0)
             {
                 var (x, y) = Ui.Centre(hits.all[nth].El);
-                // A person closes a list of suggestions that hangs over the next box.
-                var top = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
-                if (top != hits.w && Native.Pid(top) == Native.Pid(hits.w)) { Native.Press("Esc"); await Task.Delay(400); }
-                Native.MoveTo(x, y); await Task.Delay(900);
+                // A person closes a list of suggestions that hangs over the next box, also when it opens while the pointer is on its way.
+                for (int look = 0; look < 3; look++)
+                {
+                    var top = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
+                    bool list = top != hits.w && Native.Pid(top) == Native.Pid(hits.w);
+                    if (list) { Native.Press("Esc"); await Task.Delay(400); }
+                    else if (look > 0) break;
+                    Native.MoveTo(x, y); await Task.Delay(900);
+                }
                 Native.Click(x, y); await Task.Delay(450);
                 return;
             }
