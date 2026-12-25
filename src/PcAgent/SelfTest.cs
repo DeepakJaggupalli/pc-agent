@@ -45,6 +45,8 @@ public static class SelfTest
             Line($"FAIL  {name}: {e.Message}\n      {(e.StackTrace ?? "").Split('\n').FirstOrDefault(l => l.Contains("SelfTest") || l.Contains("PcAgent"))?.Trim()}");
             lock (Ask.Said) foreach (var s in Ask.Said) Line("      " + s);
             Shot($"fail-{_failed}.png", 0);
+            foreach (var w in Native.Windows().Where(w => Started.Any(p => !p.HasExited && p.Id == Native.Pid(w))))
+                if (Ui.FromHandle(w) is { } root) foreach (var i in Ui.Scan(root).Take(45)) Line($"      | {i.Type} id={i.Id} \"{i.Name}\"{(i.Offscreen ? " hidden" : "")}");
             Engine.Stop(); await Task.Delay(500);
         }
         foreach (var p in Started) try { p.Kill(true); p.Dispose(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
@@ -317,7 +319,7 @@ public static class SelfTest
             await UserClick("Customer form", "Add customer", ControlType.Button);
         }
         var r = Learner.Build("Customers", await Lesson(() => Job("Asha", "Delhi", "10")));
-        if (dropdown) { Line("      " + Learner.Merge(r, await Lesson(() => Job("Bala", "Chennai", "20")))); Learner.AddRows(r, "Chitra\t30\tDelhi\nDev\t40\tChennai"); }
+        if (dropdown) { Line("      " + Learner.Merge(r, await Lesson(() => Job("Bala", "Chennai", "20")))); Same("Full name,City,Amount", string.Join(",", r.Columns)); Learner.AddRows(r, "Chitra\tDelhi\t30\nDev\tChennai\t40"); }
         else Learner.AddRows(r, "Bala\t20\nChitra\t30");
         Line("      columns: " + string.Join(", ", r.Columns));
         await Hub.RunRoutine(r, r.Done);
@@ -407,7 +409,7 @@ public static class SelfTest
         Store.Data.Routines.Add(r); Store.Data.Routines.Add(new Routine { Name = "Approve invoices", UntilNoMore = true });
         Store.Data.Startup.AddRange([new StartupItem { Name = "Microsoft Teams", Open = "ms-teams:" }, new StartupItem { Name = "Demo courses", Open = "https://example.com/courses", Maximised = true }]);
         Store.Data.Schedule.Add(new ScheduleItem { Routine = "Approve invoices" });
-        var w = new MainWindow { Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual, Width = Math.Min(1140, SystemParameters.WorkArea.Width), Height = Math.Min(770, SystemParameters.WorkArea.Height) };
+        var w = new MainWindow { Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual, Width = Math.Min(1240, SystemParameters.WorkArea.Width), Height = Math.Min(780, SystemParameters.WorkArea.Height) };
         w.Show(); w.Activate();
         var h = new WindowInteropHelper(w).Handle;
         foreach (var p in new[] { "PageDo", "PageTeach", "PageTeams", "PageStart", "PageSchedule", "PageHistory", "PageSettings" }) { w.Show(p); await Task.Delay(900); Shot($"page-{p[4..].ToLowerInvariant()}.png", h); }

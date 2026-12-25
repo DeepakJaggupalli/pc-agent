@@ -36,6 +36,10 @@ public static partial class Learner
         return c;
     }
 
+    /// <summary>An option chosen from a drop-down that was opened by the click before it.</summary>
+    static bool IsOption(List<Step> steps, int i) => i > 0 && steps[i].Target is { Name: not "", Type: "ListItem" or "MenuItem" } && IsClick(steps[i - 1]) && steps[i - 1].Target is { Type: "ComboBox", ByPosition: false };
+    static void UseColumn(Target t, string column) { t.Name = "{" + column + "}"; t.AutomationId = ""; t.RowType = ""; t.Index = 0; }
+
     static bool SameList(Target a, Target b) => a.Process == b.Process && a.RowType == b.RowType && a.ListId == b.ListId && a.ListName == b.ListName && a.ListType == b.ListType;
 
     /// <summary>One showing: whatever was typed can change each time, and rows are guessed.</summary>
@@ -55,7 +59,8 @@ public static partial class Learner
             {
                 // Picking the thing that was just typed, such as a name in search results.
                 var hit = r.Example.Where(e => e.Value.Length >= 4 && t.Name.Contains(e.Value, StringComparison.OrdinalIgnoreCase)).OrderByDescending(e => e.Value.Length).FirstOrDefault().Key;
-                if (hit != null) { t.Name = "{" + hit + "}"; t.AutomationId = ""; t.RowType = ""; t.Index = 0; }
+                if (hit != null) UseColumn(t, hit);
+                else if (IsOption(r.Steps, i)) UseColumn(t, AddColumn(r, Label(r.Steps[i - 1]), t.Name));
             }
         }
         var first = r.Steps.FirstOrDefault(s => IsClick(s) && s.Target is { RowType: not "" });
@@ -92,7 +97,15 @@ public static partial class Learner
             }
             if (!IsClick(s) || s.Target is not { ByPosition: false } t || b.Target is not { ByPosition: false } u) continue;
             var name = Fill(t.Name, r.Example);
-            if (t.Name != name) continue; // already follows a typed value
+            if (t.Name != name)
+            {
+                // Already tied to a column. A typed value has its second example by now; a picked option gets it here.
+                var from = Slot().Match(t.Name).Groups[1].Value;
+                if (!r.Columns.Contains(from) || r.Steps.Any(o => o.Kind == StepKind.Type && o.Text.Contains("{" + from + "}"))) continue;
+                if (u.Name != name) row[from] = u.Name;
+                else if (r.Steps.Count(o => o.Target?.Name.Contains("{" + from + "}") == true) == 1) { t.Name = name; r.Columns.Remove(from); r.Example.Remove(from); row.Remove(from); }
+                continue;
+            }
             string cellA = Ui.IsCell(t.AutomationId) ? t.AutomationId : Ui.IsCell(t.Name) ? t.Name : "", cellB = Ui.IsCell(u.AutomationId) ? u.AutomationId : u.Name;
             if (cellA != "" && Ui.IsCell(cellB)) { s.Follow = Ui.NextCell(cellA, 1) == cellB ? Follow.Next : Follow.Same; if (s.Follow == Follow.Next) next++; continue; }
             if (t.RowType != "" && SameList(t, u) && t.IsRow == u.IsRow)
@@ -110,7 +123,7 @@ public static partial class Learner
             {
                 // A different choice each time, for example another option in a menu.
                 var c = AddColumn(r, "Choice", name);
-                t.Name = "{" + c + "}"; t.AutomationId = ""; t.RowType = ""; t.Index = 0;
+                UseColumn(t, c);
                 row[c] = u.Name; s.Follow = Follow.Same;
             }
         }

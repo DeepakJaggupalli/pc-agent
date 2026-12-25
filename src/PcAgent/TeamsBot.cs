@@ -63,8 +63,11 @@ public class TeamsBot(IAsk ask)
         {
             var row = items[i];
             if (row.Type != ControlType.TreeItem || !Regex.IsMatch(row.Name, @"\bchat\b", RegexOptions.IgnoreCase)) continue;
-            var label = i + 1 < items.Count && items[i + 1].Type == ControlType.Text ? items[i + 1].Name : "";
-            if (label == "" || !row.Name.Contains(label)) continue;
+            // The first text inside the row that is part of its full name is the person or group.
+            var label = "";
+            for (int k = i + 1; label == "" && k < items.Count && items[k].Type == ControlType.Text; k++)
+                if (items[k].Name.Trim().Length > 1 && row.Name.Contains(items[k].Name)) label = items[k].Name;
+            if (label == "") continue;
             bool group = Regex.IsMatch(row.Name, @"\b(group|meeting) chat\b", RegexOptions.IgnoreCase);
             list.Add(new Chat(row, label, !group, row.Name.Contains("unread", StringComparison.OrdinalIgnoreCase)));
         }

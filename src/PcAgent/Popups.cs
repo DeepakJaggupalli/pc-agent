@@ -13,7 +13,8 @@ static class Make
     public static TextBlock Text(string s, double size = 14, bool bold = false, bool dim = false)
     {
         var t = new TextBlock { Text = s, FontSize = size, TextWrapping = TextWrapping.Wrap, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
-        t.SetResourceReference(TextBlock.ForegroundProperty, dim ? "TextFillColorSecondaryBrush" : "TextFillColorPrimaryBrush");
+        t.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        if (dim) t.Opacity = 0.72;
         return t;
     }
 

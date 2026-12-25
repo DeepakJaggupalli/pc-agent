@@ -52,14 +52,14 @@ public static partial class Ui
     public static AutomationElement? FromHandle(nint h) => Try<AutomationElement?>(() => Uia.FromHandle(h), null);
 
     /// <summary>One control as read in a single fast pass.</summary>
-    public sealed record Item(AutomationElement El, ControlType Type, string Id, string Name, string Class, bool Offscreen, bool Enabled, bool Secret, string? Value, string Key);
+    public sealed record Item(AutomationElement El, ControlType Type, string Id, string Name, string Class, bool Offscreen, bool Enabled, bool Secret, string? Value, string Key, System.Drawing.Rectangle Area);
 
     public static List<Item> Scan(AutomationElement root, params ControlType[] types) => Try(() =>
     {
         var p = Uia.PropertyLibrary;
         var cr = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full }; // Full: the control can still be clicked later
         cr.Add(p.Element.ControlType); cr.Add(p.Element.AutomationId); cr.Add(p.Element.Name); cr.Add(p.Element.ClassName);
-        cr.Add(p.Element.IsOffscreen); cr.Add(p.Element.IsEnabled); cr.Add(p.Element.IsPassword); cr.Add(p.Element.RuntimeId); cr.Add(p.Value.Value);
+        cr.Add(p.Element.IsOffscreen); cr.Add(p.Element.IsEnabled); cr.Add(p.Element.IsPassword); cr.Add(p.Element.RuntimeId); cr.Add(p.Element.BoundingRectangle); cr.Add(p.Value.Value);
         using (cr.Activate())
         {
             var found = types.Length == 0 ? root.FindAllDescendants()
@@ -77,7 +77,7 @@ public static partial class Ui
             val = Try(() => e.FrameworkAutomationElement.TryGetPropertyValue(Uia.PropertyLibrary.Value.Value, out object v) ? v as string : null, null);
         return new Item(e, type, IdOf(e), NameOf(e), ClassOf(e),
             Try(() => e.Properties.IsOffscreen.ValueOrDefault, false), Try(() => e.Properties.IsEnabled.ValueOrDefault, true), secret, secret ? null : val,
-            Try(() => string.Join('.', e.Properties.RuntimeId.ValueOrDefault ?? []), ""));
+            Try(() => string.Join('.', e.Properties.RuntimeId.ValueOrDefault ?? []), ""), Rect(e));
     }
 
     static List<AutomationElement> All(AutomationElement root, ControlType type, string id = "", string name = "") => Try(() => root.FindAllDescendants(cf =>
@@ -92,6 +92,12 @@ public static partial class Ui
 
     static bool IsContainer(ControlType t) => t is ControlType.Pane or ControlType.Window or ControlType.Document or ControlType.Table or ControlType.List
         or ControlType.Tree or ControlType.DataGrid or ControlType.ToolBar or ControlType.StatusBar or ControlType.TitleBar or ControlType.Unknown;
+
+    static AutomationElement? Under(AutomationElement root, int x, int y) => Scan(root)
+        .Where(i => !i.Offscreen && !IsContainer(i.Type) && i.Type is not (ControlType.Text or ControlType.Image or ControlType.Group or ControlType.Custom) && i.Area.Contains(x, y))
+        .OrderBy(i => i.Area.Width * (long)i.Area.Height).FirstOrDefault()?.El;
+
+    static bool Shown(AutomationElement e) => !Try(() => e.Properties.IsOffscreen.ValueOrDefault, false) && Rect(e) is { Width: > 0, Height: > 0 };
 
     public static Target? Describe(AutomationElement el, int x, int y, nint hwnd = 0)
     {
@@ -112,6 +118,9 @@ public static partial class Ui
         }
         if (hwnd == 0) hwnd = Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2);
         if (hwnd == 0) return null;
+        var root = FromHandle(hwnd);
+        // Browsers and drop-down lists sometimes answer with the whole page: look for the real control under the pointer.
+        if (root != null && TypeOf(el) is var what && what != ControlType.TitleBar && IsContainer(what) && Under(root, x, y) is { } real) el = real;
         var type = TypeOf(el);
         var t = WindowTarget(hwnd);
         t.Name = NameOf(el); t.AutomationId = IdOf(el); t.ClassName = ClassOf(el); t.Type = type.ToString();
@@ -120,7 +129,6 @@ public static partial class Ui
         double w = Math.Max(1, r.Right - r.Left), h = Math.Max(1, r.Bottom - r.Top);
         t.RelX = (x - r.Left) / w; t.RelY = (y - r.Top) / h;
 
-        var root = FromHandle(hwnd);
         var area = Rect(el);
         t.ByPosition = root == null || IsContainer(type)
             || type is ControlType.Group or ControlType.Custom && (t.Name == "" && t.AutomationId == "" || area.Width * (double)area.Height > w * h * 0.25);
@@ -169,9 +177,10 @@ public static partial class Ui
         .OrderByDescending(h => t.WindowTitle != "" && Native.Title(h) == t.WindowTitle)
         .ThenByDescending(h => h == Native.GetForegroundWindow()).ToList();
 
-    static AutomationElement? FindOnce(Target t, Follow follow, int turn, out nint window)
+    static AutomationElement? FindOnce(Target t, Follow follow, int turn, out nint window, out bool shown)
     {
-        window = 0;
+        window = 0; shown = true;
+        AutomationElement? hidden = null; nint hiddenIn = 0;
         if (!Enum.TryParse<ControlType>(t.Type, out var type)) type = ControlType.Unknown;
         foreach (var h in WindowsFor(t))
         {
@@ -208,7 +217,14 @@ public static partial class Ui
             if (t.Name != "")
             {
                 var m = All(root, type, "", t.Name);
-                if (m.Count > 0) return m[Math.Min(t.Index, m.Count - 1)];
+                if (m.Count > 0)
+                {
+                    var e = m[Math.Min(t.Index, m.Count - 1)];
+                    if (Shown(e)) return e;
+                    // A closed drop-down lists its options too, but the open list in its own window is the one to click.
+                    if (hidden == null) (hidden, hiddenIn) = (e, h);
+                    continue;
+                }
                 // "Ravi Kumar" may be shown as "Ravi Kumar, Sales"; accept it only when exactly one thing fits.
                 var near = Scan(root, type).Where(e => e.Name.Contains(t.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
                 if (near.Count == 1) return near[0].El;
@@ -227,7 +243,8 @@ public static partial class Ui
                 if (t.Index < m.Count) return m[t.Index];
             }
         }
-        return null;
+        if (hidden != null) { window = hiddenIn; shown = false; }
+        return hidden;
     }
 
     public static AutomationElement? ByName(AutomationElement root, string name)
@@ -248,10 +265,11 @@ public static partial class Ui
             if (t.ByPosition) { var w = WindowsFor(t).FirstOrDefault(); if (w != 0) return (null, w); }
             else
             {
-                var el = FindOnce(t, follow, turn, out var window);
-                if (el != null) return (el, window);
+                var el = FindOnce(t, follow, turn, out var window, out var shown);
+                // Something that is not visible may need scrolling, or its list may still be opening: wait a moment before using it.
+                if (el != null && (shown || DateTime.UtcNow - start > TimeSpan.FromSeconds(1.5))) return (el, window);
                 // The window is there but the list has no such row: the list is finished.
-                if (window != 0 && follow != Follow.Same && turn > 0 && DateTime.UtcNow - start > TimeSpan.FromSeconds(4)) throw new NoMoreItems();
+                if (el == null && window != 0 && follow != Follow.Same && turn > 0 && DateTime.UtcNow - start > TimeSpan.FromSeconds(4)) throw new NoMoreItems();
             }
             if (!launched && t.Process != "" && WindowsFor(t).Count == 0)
             {
@@ -283,8 +301,10 @@ public static partial class Ui
     public static void ClickOn(AutomationElement el, nint window, bool right = false, int count = 1)
     {
         if (!Try(() => el.Properties.IsEnabled.ValueOrDefault, true)) throw new InvalidOperationException($"\"{NameOf(el)}\" is greyed out.");
-        Native.BringToFront(window);
+        if (Native.IsIconic(window)) Native.BringToFront(window);
         var (x, y) = Centre(el);
+        // An open menu or drop-down closes when another window comes forward, so do that only when something covers it.
+        if (Native.GetAncestor(Native.WindowFromPoint(new Native.POINT { X = x, Y = y }), 2) != window) { Native.BringToFront(window); (x, y) = Centre(el); }
         ClickAt(window, x, y, NameOf(el), right, count);
     }
 

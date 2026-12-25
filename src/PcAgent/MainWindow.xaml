@@ -1,7 +1,7 @@
 <Window x:Class="PcAgent.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="PC Agent" Icon="app.ico" Width="1140" Height="770" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen">
+        Title="PC Agent" Icon="app.ico" Width="1240" Height="780" MinWidth="940" MinHeight="620" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Key="H1" TargetType="TextBlock">
             <Setter Property="FontSize" Value="26"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,4"/>
@@ -13,7 +13,13 @@
         </Style>
         <Style x:Key="Sub" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,0,0,14"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter Property="Opacity" Value="0.72"/>
+        </Style>
+        <Style x:Key="Cell" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="6,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style x:Key="CellPick" TargetType="ComboBox">
+            <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="6,0"/><Setter Property="IsSynchronizedWithCurrentItem" Value="False"/>
         </Style>
         <Style x:Key="Lbl" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,0,10,0"/>
@@ -76,7 +82,7 @@
                 <TextBlock Style="{StaticResource H1}" Text="Show and repeat"/>
                 <TextBlock Grid.Row="1" Style="{StaticResource Sub}" Text="Do a job once while I watch. I learn the clicks and typing, then do the 2nd, 3rd and all the rest. Show it a second time if you want me to be sure what changes."/>
                 <Grid Grid.Row="2">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="200"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="222"/><ColumnDefinition/></Grid.ColumnDefinitions>
                     <DockPanel Margin="0,0,16,0">
                         <WrapPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                             <Button Content="New" Click="NewRoutine_Click" Margin="0,0,8,0"/>
@@ -120,12 +126,12 @@
                                     <DataGrid x:Name="StepsGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" CanUserSortColumns="False">
                                         <DataGrid.Columns>
                                             <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="46"/>
-                                            <DataGridTextColumn Header="Action" Binding="{Binding KindName, Mode=OneWay}" IsReadOnly="True" Width="112"/>
-                                            <DataGridTextColumn Header="Text or button" Binding="{Binding Detail}" Width="*"/>
-                                            <DataGridTextColumn Header="Where" Binding="{Binding Where, Mode=OneWay}" IsReadOnly="True" Width="170"/>
-                                            <DataGridComboBoxColumn x:Name="FollowCol" Header="On the next item" SelectedValueBinding="{Binding Follow, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Key" DisplayMemberPath="Value" Width="160"/>
-                                            <DataGridCheckBoxColumn Header="Ask me" Binding="{Binding AskFirst, UpdateSourceTrigger=PropertyChanged}" Width="66"/>
-                                            <DataGridTextColumn Header="Wait (ms)" Binding="{Binding WaitMs}" Width="76"/>
+                                            <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Action" Binding="{Binding KindName, Mode=OneWay}" IsReadOnly="True" Width="112"/>
+                                            <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Text or button" Binding="{Binding Detail}" Width="1.3*" MinWidth="120"/>
+                                            <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Where" Binding="{Binding Where, Mode=OneWay}" IsReadOnly="True" Width="*" MinWidth="90"/>
+                                            <DataGridComboBoxColumn ElementStyle="{StaticResource CellPick}" x:Name="FollowCol" Header="On the next item" SelectedValueBinding="{Binding Follow, UpdateSourceTrigger=PropertyChanged}" SelectedValuePath="Key" DisplayMemberPath="Value" Width="150"/>
+                                            <DataGridCheckBoxColumn Header="Ask me" Binding="{Binding AskFirst, UpdateSourceTrigger=PropertyChanged}" Width="74"/>
+                                            <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Wait (ms)" Binding="{Binding WaitMs}" Width="88"/>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                 </DockPanel>
@@ -151,9 +157,12 @@
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Sub}" Text="Send a message and let me watch for the answer. I check the name on the chat before sending."/>
                 <Grid DockPanel.Dock="Top">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="230"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <ComboBox x:Name="Who" IsEditable="True" Margin="0,0,10,0" VerticalAlignment="Top" AutomationProperties.Name="Person"/>
-                    <TextBox Grid.Column="1" x:Name="What" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="34" MaxHeight="120" Margin="0,0,10,0" AutomationProperties.Name="Message"/>
-                    <Button Grid.Column="2" Content="Send" Click="Send_Click" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" VerticalAlignment="Top"/>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock Style="{StaticResource Lbl}" Text="Person" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Column="1" Style="{StaticResource Lbl}" Text="Message" Margin="0,0,0,6"/>
+                    <ComboBox Grid.Row="1" x:Name="Who" IsEditable="True" Margin="0,0,10,0" VerticalAlignment="Top" AutomationProperties.Name="Person"/>
+                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="What" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="34" MaxHeight="120" Margin="0,0,10,0" AutomationProperties.Name="Message"/>
+                    <Button Grid.Row="1" Grid.Column="2" Content="Send" Click="Send_Click" Style="{DynamicResource AccentButtonStyle}" MinWidth="90" VerticalAlignment="Top"/>
                 </Grid>
                 <StackPanel DockPanel.Dock="Top" x:Name="TeamsOptions" Margin="0,18,0,0">
                     <CheckBox Content="Watch for replies and tell me" IsChecked="{Binding WatchTeams}" Margin="0,0,0,6"/>
@@ -170,8 +179,8 @@
                 </WrapPanel>
                 <DataGrid x:Name="People" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
-                        <DataGridTextColumn Header="Work email (opens the exact chat)" Binding="{Binding Email}" Width="1.4*"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Name" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Work email (opens the exact chat)" Binding="{Binding Email}" Width="1.4*"/>
                         <DataGridCheckBoxColumn Header="Watch" Binding="{Binding Watch, UpdateSourceTrigger=PropertyChanged}" Width="70"/>
                         <DataGridCheckBoxColumn Header="Send without asking" Binding="{Binding Trusted, UpdateSourceTrigger=PropertyChanged}" Width="150"/>
                     </DataGrid.Columns>
@@ -192,8 +201,8 @@
                 <DataGrid x:Name="StartGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
                     <DataGrid.Columns>
                         <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
-                        <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/>
-                        <DataGridTextColumn Header="App, website, folder or file" Binding="{Binding Open}" Width="1.5*"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Name" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="App, website, folder or file" Binding="{Binding Open}" Width="1.5*"/>
                         <DataGridCheckBoxColumn Header="Full screen" Binding="{Binding Maximised, UpdateSourceTrigger=PropertyChanged}" Width="92"/>
                     </DataGrid.Columns>
                 </DataGrid>
@@ -210,10 +219,10 @@
                 <DataGrid x:Name="ScheduleGrid" AutoGenerateColumns="False" CanUserAddRows="False" HeadersVisibility="Column">
                     <DataGrid.Columns>
                         <DataGridCheckBoxColumn Header="On" Binding="{Binding On, UpdateSourceTrigger=PropertyChanged}" Width="50"/>
-                        <DataGridComboBoxColumn x:Name="RoutineCol" Header="Routine" SelectedItemBinding="{Binding Routine, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
-                        <DataGridTextColumn Header="Time (24-hour)" Binding="{Binding Time}" Width="120"/>
-                        <DataGridTextColumn Header="Days" Binding="{Binding Days}" Width="240"/>
-                        <DataGridTextColumn Header="Last run" Binding="{Binding LastRun, Mode=OneWay}" IsReadOnly="True" Width="100"/>
+                        <DataGridComboBoxColumn ElementStyle="{StaticResource CellPick}" x:Name="RoutineCol" Header="Routine" SelectedItemBinding="{Binding Routine, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Time (24-hour)" Binding="{Binding Time}" Width="120"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Days" Binding="{Binding Days}" Width="240"/>
+                        <DataGridTextColumn ElementStyle="{StaticResource Cell}" Header="Last run" Binding="{Binding LastRun, Mode=OneWay}" IsReadOnly="True" Width="100"/>
                     </DataGrid.Columns>
                 </DataGrid>
             </DockPanel>

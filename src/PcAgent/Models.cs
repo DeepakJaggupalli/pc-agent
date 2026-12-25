@@ -74,7 +74,7 @@ public class Step
         }
     }
     [JsonIgnore] public string KindName => MainWindow.NameOf(Kind);
-    [JsonIgnore] public string Where => Target == null ? "" : Target.ToString();
+    [JsonIgnore] public string Where => Target == null ? "" : Target.ByPosition ? Target.ToString() : Kind == StepKind.Type && Target.Name != "" ? $"{Target.Name}, {Target.Process}" : Target.Process;
     public string Describe() => Kind switch
     {
         StepKind.Click => $"Click {Target}",

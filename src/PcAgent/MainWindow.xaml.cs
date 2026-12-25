@@ -186,7 +186,7 @@ public partial class MainWindow : Window
         for (int i = 0; i < r.Columns.Count; i++)
         {
             _table.Columns.Add("c" + i, typeof(string));
-            ItemsGrid.Columns.Add(new DataGridTextColumn { Header = r.Columns[i], Binding = new Binding($"[c{i}]"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 110 });
+            ItemsGrid.Columns.Add(new DataGridTextColumn { Header = r.Columns[i], Binding = new Binding($"[c{i}]"), Width = new DataGridLength(1, DataGridLengthUnitType.Star), MinWidth = 110, ElementStyle = (Style)FindResource("Cell") });
         }
         foreach (var row in r.Rows) _table.Rows.Add(r.Columns.Select(c => (object)row.GetValueOrDefault(c, "")).ToArray());
         ItemsGrid.ItemsSource = r.Columns.Count == 0 ? null : _table.DefaultView;
