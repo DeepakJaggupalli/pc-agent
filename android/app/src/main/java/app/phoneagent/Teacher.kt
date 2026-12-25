@@ -117,7 +117,7 @@ class Teacher(private val s: AgentService, private val name: String, private val
         val node = Screen.lastHit
         tapAt = SystemClock.uptimeMillis(); tapWasBox = t?.editable == true; tapped = null
         // "Messages has stopped" and the like is not part of the job.
-        if (node?.win?.all?.any { it.id.startsWith("aerr_") } == true) return
+        if (Screen.isCrash(node?.win)) return
         val z = s.size()
         if (t == null) { add(Step(Kind.TAP).apply { target = Target().apply { app = Screen.frontApp(s); spot = true; x = a.x / z.x; y = a.y / z.y } }); return }
         if (t.app == "com.android.systemui") { bars[t.id]?.let { k -> add(Step(Kind.KEY).apply { text = k }); return } }
@@ -270,7 +270,7 @@ class Teacher(private val s: AgentService, private val name: String, private val
         val was = keys; keys = k != null
         if (keys && lifted) work.post(::lower)
         if (was && !keys) work.postDelayed({
-            if (over) return@postDelayed
+            if (over || Screen.crashed(s)) return@postDelayed
             if (box == null && SystemClock.uptimeMillis() - tapAt > 900) { val t = tapped; unreported(); if (t != null) steps.lastOrNull()?.takeIf { it.kind == Kind.TYPE && it.target === t.target }?.let { box = Box(t.node, it) } }
             val b = box
             // The keyboard went away although nothing else was tapped.

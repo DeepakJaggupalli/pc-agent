@@ -287,6 +287,10 @@ object Screen {
         return list.takeIf { t.listId != "" || isList(it) }
     }
 
+    /** Whether a window such as "Messages has stopped" is on the screen. */
+    fun crashed(s: AgentService) = windows(s, true).any { isCrash(it) }
+    fun isCrash(w: Win?) = w != null && w.app == "android" && w.all.any { it.id.startsWith("aerr_") }
+
     /** Closes a window such as "Messages has stopped", which would be in the way, and gives back what it said. */
     fun crash(s: AgentService): String? = alone { closeCrash(s) }
     private fun closeCrash(s: AgentService): String? {

@@ -353,7 +353,8 @@ def ignores_a_crash_message():
         page("Form"); teach("Crash"); fill("Full name", "Asha Rao"); sh("am crash app.samples"); end = time.time() + 8
         while not find("Close app") and time.time() < end: time.sleep(0.5)
         if not find("Close app"): tap("Cancel", own=True); return say("      no message came up")
-        shot("crash"); tap("Close app"); fill("City", "Pune"); tap("Save order"); done(); got = steps("Crash"); say("      steps: " + "; ".join(got))
+        time.sleep(1.5); shot("crash"); assert not find("Did you press Enter?", own=True), "asks about Enter"
+        tap("Close app"); fill("City", "Pune"); tap("Save order"); done(); got = steps("Crash"); say("      steps: " + "; ".join(got))
         assert not any("app" in s for s in got) and any("City" in s for s in got) and any("Save order" in s for s in got), got
     finally: sh("settings put global hide_error_dialogs 1")
 
