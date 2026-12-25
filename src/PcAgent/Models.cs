@@ -149,6 +149,7 @@ public class Settings
     public bool WatchTeams { get; set; } = true;
     public bool ReadAloud { get; set; }
     public bool WatchEveryone { get; set; }
+    public bool RunSpoken { get; set; }
     public string WatchApps { get; set; } = "Microsoft Teams";
     public bool PauseWhenTouched { get; set; } = true;
     public bool ShowBar { get; set; } = true;

@@ -269,8 +269,7 @@ public static class SelfTest
 
         if (_group is "" or "pages")
         {
-        try { var (access, notes) = await Toasts.Read(); Line($"NOTE  Windows notifications: {access}, {notes.Count} showing"); } catch (Exception e) { Line("NOTE  Windows notifications cannot be read here: " + e.Message); }
-        try { Line("NOTE  voices: " + string.Join(", ", Voice.Names())); } catch (Exception e) { Line("NOTE  no voices here: " + e.Message); }
+        foreach (var (ok, text) in await Task.Run(Doctor.Run)) Line($"NOTE  {(ok ? "ok " : "-- ")} {text}");
 
         try { await Pictures(); Line("PASS  pictures of every page"); } catch (Exception e) { _failed++; Line("FAIL  pictures: " + e); }
         }
@@ -281,10 +280,14 @@ public static class SelfTest
     static void Words()
     {
         bool App(string a) => new[] { "chrome", "teams", "notepad" }.Contains(a.ToLowerInvariant());
-        string P(string s) => Commands.Parse(s, App, ["Daily report"]) is { } l ? string.Join(";", l.Select(c => $"{c.What}:{c.A}{(c.B == "" ? "" : "|" + c.B)}")) : "ai";
+        string P(string s, bool noAi = false) => Commands.Parse(s, App, ["Daily report"], noAi) is { } l ? string.Join(";", l.Select(c => $"{c.What}:{c.A}{(c.B == "" ? "" : "|" + c.B)}")) : "ai";
         Same("App:chrome", P("open chrome")); Same("App:chrome;App:teams", P("Open chrome and teams")); Same("ai", P("open chrome, check demo courses"));
         Same("Message:Ravi|I will be late", P("message Ravi: I will be late")); Same("Message:Ravi Kumar|call me", P("Tell Ravi Kumar on teams that call me")); Same("ai", P("tell me that joke"));
-        Same("ai", P("message Ravi: hello and then tell me when he replies")); Same("Site:github.com", P("go to github.com")); Same("Routine:Daily report", P("run daily report"));
+        Same("Message:Ravi|hello", P("message Ravi: hello and then tell me when he replies")); Same("Message:Ravi|tell me when you reply", P("message Ravi: tell me when you reply"));
+        Same("Message:Ravi|one, two", P("message Ravi: one, two")); Same("App:teams;Message:Ravi|one, two", P("open teams, message Ravi: one, two")); Same("Message:Ravi|hi;App:chrome", P("message Ravi: hi, open chrome"));
+        const string mine = "go to start, open teams, message Ravi: can we meet at 5, be live and check they replied or not, if they reply, notify me, read out option and reply back, open chrome, check demo courses";
+        Same("ai", P(mine)); Same("App:teams;Message:Ravi|can we meet at 5;App:chrome;Site:https://www.google.com/search?q=demo%20courses", P(mine, true));
+        Same("App:chrome;Site:https://www.google.com/search?q=demo%20courses", P("open chrome and check demo courses", true)); Same("ai", P("check they replied or not", true)); Same("ai", P("fill in the form", true)); Same("Site:github.com", P("go to github.com")); Same("Routine:Daily report", P("run daily report"));
         Same("Site:https://www.google.com/search?q=python%20courses", P("search for python courses")); Same("Watch:Ravi", P("watch for replies from Ravi")); Same("Things:", P("open my things"));
         Same("App:teams;Message:Asha|hi", P("open teams then message Asha: hi")); Same("Read:Asha Rao", P("read messages from Asha Rao"));
         Is(TeamsBot.Fits("Ravi Kumar", "ravi") && TeamsBot.Fits("Ravi Kumar (External)", "kumar ravi") && !TeamsBot.Fits("Ravi Kumar", "rav shah"), "name matching"); Same("Ravi Kumar", TeamsBot.ChatIn("Chat | Ravi Kumar | Microsoft Teams"));
@@ -338,6 +341,7 @@ public static class SelfTest
                 { var (x, y) = Ui.Centre(hit.El); Native.MoveTo(x, y); await Task.Delay(900); Native.Click(x, y); await Task.Delay(450); return; }
             await Task.Delay(250);
         }
+        foreach (var w in Native.Windows().Where(w => Native.ProcessName(Native.Pid(w)) == "chrome")) Line($"      window {Native.Class(w)} \"{Native.Title(w)}\"");
         throw new Exception($"the pretend user could not see the option {name}");
     }
 

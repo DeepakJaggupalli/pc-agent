@@ -154,19 +154,19 @@ public class TeamsBot(IAsk ask)
     }
 
     /// <summary>Sends one message. The chat name is checked again right before sending.</summary>
-    public async Task<string> Send(string who, string message, bool askFirst, CancellationToken ct)
+    public async Task<string> Send(string who, string message, bool askFirst, CancellationToken ct, bool always = false)
     {
         if (string.IsNullOrWhiteSpace(message)) throw new InvalidOperationException("The message is empty.");
         await Engine.Ready(ct);
         var back = Native.GetForegroundWindow();
         var chat = await OpenChat(who, ct);
         var trusted = Known(who)?.Trusted == true;
-        if (askFirst && !trusted && !await ask.Confirm("Send this on Teams?", $"To: {chat}\n\n{message}", "Send", "Don't send")) throw new Declined($"sending to {chat}");
+        if ((always || askFirst && !trusted) && !await ask.Confirm("Send this on Teams?", $"To: {chat}\n\n{message}", "Send", "Don't send")) throw new Declined($"sending to {chat}");
         var h = Window();
         Native.BringToFront(h);
         if (!Same(ChatIn(Native.Title(h)), chat)) throw new InvalidOperationException($"Teams is no longer on the chat with {chat}, so I sent nothing.");
 
-        var box = Scan(h, ControlType.Edit).LastOrDefault(e => e.Id.StartsWith("new-message-") || Regex.IsMatch(e.Name, "^type a (new )?message", RegexOptions.IgnoreCase)) ?? throw new NotFound("the message box in Teams");
+        var box = Box(h) ?? throw new NotFound("the message box in Teams");
         var draft = Clean(box);
         if (draft != "" && !await ask.Confirm("There is an unsent draft", $"The chat with {chat} already has this text:\n\n{draft}\n\nReplace it?", "Replace", "Leave it")) throw new Declined("replacing your draft");
         var last = Messages(h).LastOrDefault()?.Id;
@@ -194,6 +194,8 @@ public class TeamsBot(IAsk ask)
         }
         throw new InvalidOperationException($"I typed the message to {chat} but could not see it arrive in the chat. Please check Teams.");
     }
+
+    public static Ui.Item? Box(nint h) => Scan(h, ControlType.Edit).LastOrDefault(e => e.Id.StartsWith("new-message-") || Regex.IsMatch(e.Name, "^type a (new )?message", RegexOptions.IgnoreCase));
 
     static string Clean(Ui.Item box)
     {

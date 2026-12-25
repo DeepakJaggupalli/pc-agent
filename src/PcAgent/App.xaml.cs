@@ -24,6 +24,8 @@ public partial class App : Application
         if (a.Length > 2 && a[0] == "--testwindow") { ShutdownMode = ShutdownMode.OnLastWindowClose; new TestWindow(a[1], a[2]).Show(); return; }
         if (a.Length > 1 && a[0] == "--selftest") { Shutdown(await SelfTest.Run(a[1], a.Length > 2 ? a[2] : "")); return; }
 
+        if (a.Length > 1 && a[0] == "--check") { Store.Load(); System.IO.File.WriteAllLines(a[1], (await Task.Run(Doctor.Run)).Select(x => (x.ok ? "OK     " : "LOOK   ") + x.text)); Shutdown(); return; }
+
         _one = new Mutex(true, "PcAgent.One", out var isNew);
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, "PcAgent.Show");
         if (!isNew) { _show.Set(); Shutdown(); return; }

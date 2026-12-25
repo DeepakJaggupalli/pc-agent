@@ -111,7 +111,7 @@ public class AiAgent(IAsk ask, TeamsBot teams, Func<string, CancellationToken, T
     public async Task<string> Run(string task, CancellationToken ct)
     {
         if (!Store.S.UseAi) throw new InvalidOperationException("AI is switched off in Settings.");
-        if (!Ready) throw new InvalidOperationException("This instruction needs the AI. Add your key in Settings, or teach me the job in Show and repeat.");
+        if (!Ready) throw new InvalidOperationException("I need the AI for this one. Add your key in Settings, or teach me the job in Show and repeat. For Teams, write it like \"Message Ravi: I will be late\".");
         var client = Client();
         var tools = Tools(Store.S.AiScreenshots);
         var first = new StringBuilder($"Today is {DateTime.Now:dddd d MMMM yyyy, HH:mm}.\n");

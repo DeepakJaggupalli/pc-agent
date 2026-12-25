@@ -133,7 +133,7 @@ public partial class MainWindow : Window
         try
         {
             var said = await Voice.Listen();
-            if (said != null) { Box.Text = said; Box.Focus(); } else AddLine("I did not hear anything");
+            if (said != null) { Box.Text = said; Box.Focus(); if (Store.S.RunSpoken && GoButton.IsEnabled) _ = Dispatcher.BeginInvoke(Go); } else AddLine("I did not hear anything");
         }
         catch (Exception x) { Hub.Ask.Tell("I could not listen", x.Message); }
         finally { TalkButton.IsEnabled = true; TalkButton.Content = "Speak"; }
@@ -169,6 +169,7 @@ public partial class MainWindow : Window
         RName.Text = r.Name;
         FromBox.Text = (r.Done + 1).ToString();
         ShowTwice.IsEnabled = r.Steps.Count > 0;
+        PracticeButton.Visibility = r.Steps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         StepsGrid.ItemsSource = null; StepsGrid.ItemsSource = r.Steps;
         FillItems(r);
         var total = Runner.Total(r);
@@ -234,6 +235,9 @@ public partial class MainWindow : Window
         if (_r == null) return;
         if (int.TryParse(FromBox.Text, out var n) && n >= 1) _r.Done = n - 1; else FromBox.Text = (_r.Done + 1).ToString();
     }
+
+    /// <summary>A harmless little form, to try teaching without touching real work.</summary>
+    void Practice_Click(object s, RoutedEventArgs e) { Directory.CreateDirectory(Store.Dir); System.Diagnostics.Process.Start(Environment.ProcessPath!, ["--testwindow", "practice", Path.Combine(Store.Dir, "practice.txt")])?.Dispose(); }
 
     async void Show_Click(object s, RoutedEventArgs e)
     {
@@ -384,6 +388,11 @@ public partial class MainWindow : Window
         try { KeyInfo.Text = await AiAgent.Check(); } catch (Exception x) { KeyInfo.Text = x.Message; }
     }
     void Keys_Click(object s, RoutedEventArgs e) { var bad = ((App)Application.Current).SetKeys(); Hub.Ask.Tell("Shortcuts", bad == "" ? "They are ready." : bad); Fresh(); }
+    async void Check_Click(object s, RoutedEventArgs e)
+    {
+        CheckInfo.Text = "Looking...";
+        CheckInfo.Text = string.Join("\n", (await Task.Run(Doctor.Run)).Select(f => (f.ok ? "\u2713  " : "\u2013  ") + f.text));
+    }
     void TryVoice_Click(object s, RoutedEventArgs e) => Voice.Say("Hello. This is how I sound.");
 
     void Backup_Click(object s, RoutedEventArgs e)

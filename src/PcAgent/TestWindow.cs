@@ -16,7 +16,7 @@ public class TestWindow : Window
     {
         _log = log;
         Left = 170; Top = 0; Width = 640; Height = 560; WindowStartupLocation = WindowStartupLocation.Manual;
-        if (mode == "form") Form(); else if (mode == "teams") Teams(); else List(mode == "vanish");
+        if (mode is "form" or "practice") Form(mode == "practice"); else if (mode == "teams") Teams(); else List(mode == "vanish");
     }
 
     static T Named<T>(T c, string name, string id = "") where T : FrameworkElement
@@ -27,16 +27,17 @@ public class TestWindow : Window
         return c;
     }
 
-    void Form()
+    void Form(bool practice)
     {
-        Title = "Order form";
+        Title = practice ? "Practice form" : "Order form";
+        if (practice) { Top = 110; Height = 420; }
         var p = new StackPanel { Margin = new Thickness(16) };
         var name = Named(new TextBox(), "Full name", "fullName"); var amount = Named(new TextBox(), "Amount", "amount"); var pin = Named(new PasswordBox(), "PIN", "pin");
         var save = Named(new Button { Content = "Save entry" }, "Save entry"); var del = Named(new Button { Content = "Delete all" }, "Delete all");
         var list = Named(new ListBox { Height = 140 }, "Saved");
         save.Click += (_, _) => { Note($"{name.Text}|{amount.Text}"); list.Items.Add($"{name.Text}, {amount.Text}"); name.Clear(); amount.Clear(); };
         del.Click += (_, _) => Note("DELETED");
-        foreach (var (l, c) in new (string, FrameworkElement)[] { ("Full name", name), ("Amount", amount), ("PIN", pin), ("", save), ("", del), ("", list) }) { if (l != "") p.Children.Add(new TextBlock { Text = l }); p.Children.Add(c); }
+        foreach (var (l, c) in new (string, FrameworkElement)[] { ("Full name", name), ("Amount", amount), ("PIN", pin), ("", save), ("", del), ("", list) }) { if (practice && (c == pin || c == del || l == "PIN")) continue; if (l != "") p.Children.Add(new TextBlock { Text = l }); p.Children.Add(c); }
         Content = p;
     }
 

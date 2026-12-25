@@ -2,6 +2,7 @@ name: Build and test
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths: ['src/**', '.github/workflows/build.yml']
   workflow_dispatch: {}
 concurrency:
@@ -57,3 +58,18 @@ jobs:
             !test/data
           retention-days: 7
           if-no-files-found: ignore
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PcAgent
+          path: out
+      - name: Publish the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" out/PcAgent.exe --repo "$GITHUB_REPOSITORY" --title "PC Agent ${GITHUB_REF_NAME#v}" --notes "Needs Windows 10 or 11 and the .NET 10 Desktop Runtime. Put PcAgent.exe in its own folder and open it. All tests passed on Windows."

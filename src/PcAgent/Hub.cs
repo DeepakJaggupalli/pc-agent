@@ -38,9 +38,9 @@ public static class Hub
         LastSteps = [];
         var ran = await Engine.Run(Short(text.Replace('\n', ' ')), async ct =>
         {
-            var list = Commands.Parse(text, a => Launcher.FindApp(a) != null, Store.Data.Routines.Select(r => r.Name));
+            var list = Commands.Parse(text, a => Launcher.FindApp(a) != null, Store.Data.Routines.Select(r => r.Name), !AiAgent.Ready || !Store.S.UseAi);
             if (list == null) { answer = await Ai(text, ct); return; }
-            foreach (var c in list) { await Engine.Ready(ct); answer = await One(c, ct); }
+            foreach (var c in list) { await Engine.Ready(ct); answer = (answer + "\n" + await One(c, ct)).Trim(); }
         });
         return ran ? answer : "I'm still busy with the last job. Press Stop first.";
     }
@@ -56,7 +56,7 @@ public static class Hub
             case Do.Watch: ReplyWatcher.Watch(c.A); return $"I'll tell you when {c.A} writes.";
             case Do.Read: return await Teams.Read(c.A, 5, ct);
             case Do.Message:
-                var chat = await Teams.Send(c.A, c.B, Store.S.AskBeforeSending, ct);
+                var chat = await Teams.Send(c.A, c.B, Store.S.AskBeforeSending, ct, c.Unsure);
                 ReplyWatcher.Watch(chat);
                 return $"Sent to {chat}. I'll tell you when they reply.";
             case Do.Routine: await RunByName(c.A, ct); return $"Finished {c.A}.";

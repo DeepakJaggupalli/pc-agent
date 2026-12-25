@@ -93,7 +93,7 @@ public static partial class Ui
     static bool IsContainer(ControlType t) => t is ControlType.Pane or ControlType.Window or ControlType.Document or ControlType.Table or ControlType.List
         or ControlType.Tree or ControlType.DataGrid or ControlType.ToolBar or ControlType.StatusBar or ControlType.TitleBar or ControlType.Unknown;
 
-    static AutomationElement? Under(AutomationElement root, int x, int y) => Scan(root)
+    static AutomationElement? Under(AutomationElement root, int x, int y, bool options) => (options ? Scan(root, ControlType.ListItem, ControlType.MenuItem) : Scan(root))
         .Where(i => !i.Offscreen && !IsContainer(i.Type) && i.Type is not (ControlType.Text or ControlType.Image or ControlType.Group or ControlType.Custom) && i.Area.Contains(x, y))
         .OrderBy(i => i.Area.Width * (long)i.Area.Height).FirstOrDefault()?.El;
 
@@ -120,7 +120,14 @@ public static partial class Ui
         if (hwnd == 0) return null;
         var root = FromHandle(hwnd);
         // Browsers and drop-down lists sometimes answer with the whole page: look for the real control under the pointer.
-        if (root != null && TypeOf(el) is var what && what != ControlType.TitleBar && IsContainer(what) && Under(root, x, y) is { } real) el = real;
+        if (root != null && TypeOf(el) is var what && what != ControlType.TitleBar && IsContainer(what))
+        {
+            var real = Under(root, x, y, false);
+            // Chrome lists the options of an open drop-down in the page, not in the little window that shows them.
+            var front = Native.GetForegroundWindow();
+            if (real == null && front != hwnd && Native.Pid(front) == Native.Pid(hwnd) && FromHandle(front) is { } page && Under(page, x, y, true) is { } option) { real = option; hwnd = front; root = page; }
+            if (real != null) el = real;
+        }
         var type = TypeOf(el);
         var t = WindowTarget(hwnd);
         t.Name = NameOf(el); t.AutomationId = IdOf(el); t.ClassName = ClassOf(el); t.Type = type.ToString();
