@@ -31,16 +31,19 @@ object Launcher {
 
     fun home(c: Context): String = c.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName.orEmpty()
 
+    /** False when there is no such app. Now and then Android does not list an app that is there, but it still opens it. */
     fun start(c: Context, pkg: String): Boolean {
-        val i = c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return true
+        val i = c.packageManager.getLaunchIntentForPackage(pkg) ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        return try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: ActivityNotFoundException) { false }
     }
 
     /** Back to the app a job was shown in. In this app itself, that is always the practice page. */
     fun back(c: Context, pkg: String) {
         if (pkg == c.packageName) c.startActivity(Intent(c, PracticeActivity::class.java).putExtra("back", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else start(c, pkg)
     }
+
+    /** For a message, such as "Chrome". */
+    fun name(c: Context, pkg: String): String = apps(c).firstOrNull { it.pkg == pkg }?.name ?: "the app it was shown in"
 
     fun open(c: Context, what: String) {
         val w = what.trim().trim('"')

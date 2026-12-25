@@ -154,7 +154,7 @@ object Hub {
         }) {
             val s = AgentService.me
             if (list == null) { leave(s!!); val ai = Ai(s); try { ai.run(t) } finally { did = ai.did } }
-            else list.mapNotNull { one(s, it).ifEmpty { null } }.joinToString("\n")
+            else list.mapIndexedNotNull { i, c -> if (i > 0 && list[i - 1].what in setOf(Do.SITE, Do.APP)) Engine.sleep(1200); one(s, c).ifEmpty { null } }.joinToString("\n")
         }
     }
 
@@ -163,8 +163,8 @@ object Hub {
             Do.JOB -> { val j = Store.jobs.first { it.name.equals(c.a, true) }; return "\"${j.name}\": " + report(j, Runner(s!!).run(j, if (j.done >= j.total) 0 else j.done, j.total, j.checkFirst)) }
             Do.THINGS -> return openThings()
             Do.MESSAGE -> { val to = Messenger(s!!).send(c.a, c.b, c.via, !c.unsure); return "Sent to $to." + if (Listener.me != null) " I will tell you when they answer." else " To hear about the answer, switch on notification access under More." }
-            Do.SITE -> { Engine.status("Opening ${c.a}"); Launcher.site(s ?: app, c.a); Engine.sleep(1200) }
-            Do.APP -> { Engine.status("Opening ${c.a}"); Launcher.open(s ?: app, c.a); Engine.sleep(1200) }
+            Do.SITE -> { Engine.status("Opening ${c.a}"); Launcher.site(s ?: app, c.a) }
+            Do.APP -> { Engine.status("Opening ${c.a}"); Launcher.open(s ?: app, c.a) }
             Do.WATCH -> { watch(c.a); return if (Listener.me != null) "I will tell you when ${c.a} writes." else "I will watch for ${c.a}. Switch on notification access under More first." }
             Do.SPEAK -> Voice.say(app, c.a)
             Do.READ -> {

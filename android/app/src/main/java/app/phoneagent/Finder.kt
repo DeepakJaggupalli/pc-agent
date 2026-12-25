@@ -198,7 +198,7 @@ class Finder(private val s: AgentService) {
                 } else if (win == null && !opened && t.app != "" && waited > 1) { opened = true; until += 8000; Launcher.back(s, t.app) }
                 if (now > until) {
                     if (x.still) { p.redo = true; throw Stuck("The item I just finished is still there, so it may not have been accepted. \"Try again\" does it once more.") }
-                    throw if (follow != Follow.SAME && turn > 0 && win != null && h?.again != true) NoMore() else Missing(t.toString())
+                    throw if (follow != Follow.SAME && turn > 0 && win != null && h?.again != true) NoMore() else Missing(if (win == null && opened) "$t, because ${Launcher.name(s, t.app)} is not on the screen" else t.toString())
                 }
             }
             if (waited > 1) Screen.crash(s)?.let { Store.log("I closed a message that was in the way: $it"); Engine.sleep(600) }

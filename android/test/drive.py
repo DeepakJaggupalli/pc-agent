@@ -20,15 +20,20 @@ def say(line):
     print(line, flush=True)
     with open(f"{OUT}/results.txt", "a", encoding="utf-8") as f: f.write(line + "\n")
 
+asked = 0
 def call(cmd, a="", b="", timeout=60):
+    global asked
     q = shlex.quote
-    for _ in range(3):
-        out = sh(f"am broadcast -f 0x10000000 -n {PKG}/.TestReceiver --es cmd {q(cmd)} --es a {q(a)} --es b {q(b)}", timeout)
-        m = re.search(r'data="([A-Za-z0-9+/=]*)"', out)
-        # Android 5 now and then loses the answer. Asking again does no harm where nothing is changed.
-        if m or cmd not in ("screen", "state", "practice", "log", "job", "chats"): break
-    if not m: raise RuntimeError(f"no answer to {cmd}: {out[-600:]}")
-    text = base64.b64decode(m.group(1)).decode("utf-8", "replace")
+    for _ in range(4):
+        asked += 1
+        out = sh(f"am broadcast -f 0x10000000 -n {PKG}/.TestReceiver --es cmd {q(cmd)} --es a {q(a)} --es b {q(b)} --es n {asked}", timeout)
+        m = re.search(r'data="([A-Za-z0-9+/=]*)"', out); n, _, text = base64.b64decode(m.group(1)).decode("utf-8", "replace").partition(" ") if m else ("", "", "")
+        if n == str(asked): break
+        # Android 5 now and then loses an answer, or gives the one to another question. Asking again does no harm where nothing is changed.
+        if cmd not in ("screen", "state", "practice", "log", "job", "chats", "parse"):
+            if m: return ""
+            break
+    if n != str(asked): raise RuntimeError(f"no answer to {cmd}: {out[-600:]}")
     if text.startswith("ERROR"): raise RuntimeError(f"{cmd}: {text[:900]}")
     return text
 def state(): return json.loads(call("state"))
@@ -279,8 +284,9 @@ def repeats_in_chrome():
 
 @test
 def follows_simple_instructions():
-    home(); call("say", "open settings"); wait("the Settings app", lambda: "settings" in state()["front"], 20)
-    call("say", "go home"); wait("the home screen", lambda: "settings" not in state()["front"], 12)
+    def idle(): st = state(); return not st["busy"] and st
+    home(); call("say", "open settings"); wait("the Settings app", lambda: "settings" in state()["front"], 20); wait("the end of the first instruction", idle, 10)
+    call("say", "go home"); wait("the home screen", lambda: "settings" not in state()["front"], 12); wait("the end of the second instruction", idle, 10)
     call("say", "make me a sandwich"); time.sleep(1); assert "AI" in state()["answer"], state()["answer"]
 
 @test
@@ -491,7 +497,19 @@ def ready():
             if i == 5: raise
             # A phone that has only just started may forget it.
             sh("settings put secure enabled_accessibility_services none"); time.sleep(1); sh(f"settings put secure enabled_accessibility_services {PKG}/{PKG}.AgentService"); sh("settings put secure accessibility_enabled 1")
+    if SDK >= 30: sees_other_apps()
     say(f"Android {sh('getprop ro.build.version.release').strip()} (API {SDK}), {json.dumps(state())}")
+
+def sees_other_apps():
+    """Android 13 can lose track of which apps this one may see when it is installed within seconds of the phone's very first start."""
+    def unseen(): return set(re.findall(r"^\s*([\w.]+)/[\w.$]+\s*$", sh("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"), re.M)) - set(call("apps").split())
+    for i in range(4):
+        gone = sorted(unseen())
+        if not gone: return
+        say(f"      cannot see {len(gone)} apps, such as {gone[:3]}")
+        if i == 3: return
+        time.sleep(12)
+        if i: adb("install", "-r", "-g", APK, timeout=180); wait("the accessibility service", lambda: state()["service"], 40)
 
 def main():
     failed = 0

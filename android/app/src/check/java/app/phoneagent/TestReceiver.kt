@@ -15,7 +15,8 @@ class TestReceiver : BroadcastReceiver() {
         val answer = goAsync(); fun arg(n: String) = i.getStringExtra(n).orEmpty()
         Thread {
             val out = try { act(c, arg("cmd"), arg("a"), arg("b")) } catch (e: Throwable) { "ERROR " + Log.getStackTraceString(e) }
-            answer.resultData = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP); answer.finish()
+            // With the number of the question, because Android 5 mixes answers up.
+            answer.resultData = Base64.encodeToString("${arg("n")} $out".toByteArray(), Base64.NO_WRAP); answer.finish()
         }.start()
     }
 
@@ -55,6 +56,7 @@ class TestReceiver : BroadcastReceiver() {
             "person" -> { Store.people.add(Person().from(JSONObject(a))); Store.save(); "ok" }
             "server" -> { Ai.server = a; "ok" }
             "key" -> { Store.aiKey = a; "ok" }
+            "apps" -> c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).joinToString(" ") { it.activityInfo.packageName }
             // What the phone reported while a job ran, to find out what a job waits for.
             "spy" -> if (a == "on") { heard.clear(); s!!.spy = { e -> if (heard.size < 5000) heard.add("${clock.format(java.util.Date())} ${AccessibilityEvent.eventTypeToString(e.eventType)} ${e.packageName} ${e.className} ${e.contentChangeTypes}" + if (android.os.Build.VERSION.SDK_INT >= 28) " ${e.windowChanges}" else "") }; "ok" } else { s?.spy = null; heard.toList().joinToString("\n") }
             "parse" -> Commands.parse(a, { Launcher.find(c, it) != null }, Store.jobs.map { it.name }, b == "noai").toString()

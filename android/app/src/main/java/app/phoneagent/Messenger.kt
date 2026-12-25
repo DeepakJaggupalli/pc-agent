@@ -91,6 +91,7 @@ class Messenger(private val s: AgentService) {
         var way = via.ifEmpty { p.via }
         if (way !in ways) {
             if (way != "" && via != "") throw Stuck(if (app(s, way) == null) "${names[way]} is not on this phone." else "I have no ${if (way == "teams") "e-mail address" else "phone number"} for ${p.name}.")
+            if (ways.isEmpty()) throw Stuck(if (p.phone == "" && p.email == "") "I have no phone number or e-mail address for ${p.name}." else "I found no app on this phone to write to ${p.name} with. I can use WhatsApp, text messages, and Teams when I know their e-mail address.")
             way = if (ways.size == 1) ways[0] else ways.getOrNull(Overlay.ask("How shall I write to ${p.name}?", "", *ways.map { names[it]!!.replaceFirstChar(Char::uppercase) }.toTypedArray())) ?: throw Declined("choosing an app")
         }
         val name = names[way]!!
