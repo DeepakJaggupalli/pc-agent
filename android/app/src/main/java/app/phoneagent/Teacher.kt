@@ -116,6 +116,8 @@ class Teacher(private val s: AgentService, private val name: String, private val
         val t = Screen.at(s, a.x.toInt(), a.y.toInt())
         val node = Screen.lastHit
         tapAt = SystemClock.uptimeMillis(); tapWasBox = t?.editable == true; tapped = null
+        // "Messages has stopped" and the like is not part of the job.
+        if (node?.win?.all?.any { it.id.startsWith("aerr_") } == true) return
         val z = s.size()
         if (t == null) { add(Step(Kind.TAP).apply { target = Target().apply { app = Screen.frontApp(s); spot = true; x = a.x / z.x; y = a.y / z.y } }); return }
         if (t.app == "com.android.systemui") { bars[t.id]?.let { k -> add(Step(Kind.KEY).apply { text = k }); return } }

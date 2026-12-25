@@ -174,7 +174,7 @@ object Hub {
                 Voice.say(app, text, "${chat.name} says: ")
                 return "${chat.name}:\n$text"
             }
-            Do.KEY -> s!!.key(c.a)
+            Do.KEY -> if (!s!!.key(c.a)) throw Stuck("I could not press ${c.a}.")
         }
         return ""
     }

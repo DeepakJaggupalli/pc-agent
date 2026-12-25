@@ -171,9 +171,21 @@ class AgentService : AccessibilityService() {
         return ok
     }
 
+    /** A phone that is busy opening an app may lose the first press. */
+    private fun goHome(): Boolean {
+        val home = Launcher.home(this)
+        for (i in 0..2) {
+            if (!performGlobalAction(GLOBAL_ACTION_HOME)) return false
+            if (home == "" || home == "android") return true
+            val end = SystemClock.uptimeMillis() + 2500
+            while (SystemClock.uptimeMillis() < end) { Thread.sleep(100); if (Screen.frontApp(this) == home) return true }
+        }
+        return true
+    }
+
     fun key(name: String): Boolean = when (name.trim().lowercase()) {
         "back" -> performGlobalAction(GLOBAL_ACTION_BACK)
-        "home" -> performGlobalAction(GLOBAL_ACTION_HOME)
+        "home" -> goHome()
         "recent", "recents", "recent apps" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
         "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         "enter", "search", "go", "done" -> enter()

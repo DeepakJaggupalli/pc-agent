@@ -6,7 +6,7 @@ from urllib.parse import unquote
 OUT = os.environ.get("OUT", "phone-test"); os.makedirs(OUT, exist_ok=True)
 PKG = "app.phoneagent"; results = []; APK = sys.argv[1] if len(sys.argv) > 1 else "app-check.apk"
 PARTS = {"forms": ["sees_the_screen", "repeats_a_form", "starts_from", "takes_a_shared", "compose_form", "repeats_on_a_web_page", "carries_out", "reaches_the_ai", "shows_its_pages", "is_set_up", "the_published"],
-         "lists": ["approves_a_list", "learns_from_two", "presses_every", "stops_at_once", "waits_while"],
+         "lists": ["approves_a_list", "learns_from_two", "presses_every", "stops_at_once", "waits_while", "ignores_a_crash"],
          "apps": ["modern_list", "compose_list", "repeats_in_chrome", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text", "types_a_text"]}
 only = PARTS.get(os.environ.get("PART", ""), [])
 
@@ -342,6 +342,20 @@ def types_a_text_that_got_lost():
     """Now and then a chat app opens the chat but loses the text on the way."""
     page("Form"); call("lost", "Ravi Kumar", "See you at the station"); time.sleep(3); wait("the end", lambda: not state()["busy"], 60); shot("typed")
     was_sent("See you at the station")
+
+@test
+def ignores_a_crash_message():
+    """Another app may stop while the owner shows a job. Closing that message is not part of the job."""
+    if SDK < 26: return say("      this phone has no command that makes an app stop")
+    sh("am start -n app.samples/.MainActivity --es page stay"); time.sleep(3)
+    sh("settings put global hide_error_dialogs 0"); sh("settings put global show_first_crash_dialog 1")
+    try:
+        page("Form"); teach("Crash"); fill("Full name", "Asha Rao"); sh("am crash app.samples"); end = time.time() + 8
+        while not find("Close app") and time.time() < end: time.sleep(0.5)
+        if not find("Close app"): tap("Cancel", own=True); return say("      no message came up")
+        shot("crash"); tap("Close app"); fill("City", "Pune"); tap("Save order"); done(); got = steps("Crash"); say("      steps: " + "; ".join(got))
+        assert not any("app" in s for s in got) and any("City" in s for s in got) and any("Save order" in s for s in got), got
+    finally: sh("settings put global hide_error_dialogs 1")
 
 @test
 def stops_at_once():
