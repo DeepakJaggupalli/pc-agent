@@ -254,6 +254,9 @@ public static partial class Ui
         return hidden;
     }
 
+    /// <summary>Browser pages stop reporting changes while another window covers them. Asking for a scroll to something already visible makes them report again.</summary>
+    public static void Nudge(AutomationElement el) => Try(() => { el.Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView(); return 0; }, 0);
+
     public static AutomationElement? ByName(AutomationElement root, string name)
     {
         if (name == "") return null;

@@ -257,21 +257,25 @@ public static class SelfTest
         await Test("chrome", "Chrome: show a web form once, then do the rest", () => Chrome(false));
         await Test("chrome", "Chrome: show twice with a drop-down that changes", () => Chrome(true));
 
-        await Test("chrome", "a covered page is still read live", async () =>
+        await Test("chrome", "a page behind another window can still be read", async () =>
         {
             var exe = Launcher.ChromePath(); if (exe == null) return;
             var page = Path.Combine(_out, "tick.html"); File.WriteAllText(page, "<!doctype html><title>Ticking page</title><p id=t>tick 0</p><script>let n=0;setInterval(()=>t.textContent=\u0027tick \u0027+(++n),500)</script>");
             Started.Add(Process.Start(exe, [$"--user-data-dir={Path.Combine(Path.GetTempPath(), "pcagent-tick-" + Guid.NewGuid().ToString("N"))}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-position=100,60", "--window-size=700,500", new Uri(page).AbsoluteUri]));
             var h = await Window("Ticking page"); await Task.Delay(2500);
             int Tick() => Ui.Scan(Ui.FromHandle(h)!, ControlType.Text).Select(i => Regex.Match(i.Name, @"^tick (\d+)$")).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).DefaultIfEmpty(-1).Max();
-            async Task<int> Moves() { var a = Tick(); await Task.Delay(4000); return Tick() - a; }
+            async Task<int> Moves(bool nudge = false)
+            {
+                async Task Nudge() { if (nudge && Ui.Scan(Ui.FromHandle(h)!, ControlType.Text).FirstOrDefault(i => i.Name.StartsWith("tick")) is { } t) { Ui.Nudge(t.El); await Task.Delay(500); } }
+                await Nudge(); var a = Tick(); await Task.Delay(3500); await Nudge(); return Tick() - a;
+            }
             var open = await Moves();
             Launcher.Open("notepad"); var n = await Window("Notepad"); Native.PutAt(n, 0, 0, 1600, 860, true); await Task.Delay(3000);
-            var covered = await Moves();
-            Native.ShowWindow(h, 6); await Task.Delay(1500); var small = await Moves();
+            var covered = await Moves(); var coveredNudged = await Moves(true);
+            Native.ShowWindow(h, 6); await Task.Delay(1500); var small = await Moves(); var smallNudged = await Moves(true);
             foreach (var p in Process.GetProcessesByName(Native.ProcessName(Native.Pid(n)))) p.Kill();
-            Line($"NOTE  Chrome page changes seen in 4 seconds: open {open}, covered {covered}, minimised {small}");
-            Is(open > 0, "an open page should be read live");
+            Line($"NOTE  Chrome page changes seen in 4 seconds: open {open}, covered {covered} (with a nudge {coveredNudged}), minimised {small} (with a nudge {smallNudged})");
+            Is(open > 0 && coveredNudged > 0, "a covered page should be readable after a nudge");
         });
 
         await Test("ai", "open an app, remember its place, open it again", async () =>

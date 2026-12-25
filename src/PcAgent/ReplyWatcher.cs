@@ -80,6 +80,7 @@ public class ReplyWatcher
     {
         var chat = TeamsBot.ChatIn(Native.Title(h));
         if (chat == "" || !Watched(chat)) return;
+        if (Native.GetForegroundWindow() != h && TeamsBot.LastBody(h) is { } end) { Ui.Nudge(end); Thread.Sleep(400); }
         var last = TeamsBot.Messages(h).LastOrDefault();
         if (last == null) return;
         var known = Last.TryGetValue(chat, out var old);

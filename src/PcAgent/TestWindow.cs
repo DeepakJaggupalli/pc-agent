@@ -108,7 +108,7 @@ public class TestWindow : Window
         {
             var to = open; Note($"SENT {to}: {compose.Text}"); Say(true, compose.Text); compose.Clear();
             if (to == "Asha Rao") { await Task.Delay(2500); if (open == to) Say(false, "Sure, see you at 5"); }
-            if (to == "Ravi Shah") { await Task.Delay(1500); if (open != to) AutomationProperties.SetName((TreeViewItem)tree.Items[2]!, "Unread message Chat Ravi Shah Offline"); }
+            if (to == "Ravi Shah") { for (int i = 0; i < 80 && open == to; i++) await Task.Delay(300); if (open != to) AutomationProperties.SetName((TreeViewItem)tree.Items[2]!, "Unread message Chat Ravi Shah Offline"); }
         };
         Go("Asha Team");
         Content = root;

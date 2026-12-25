@@ -209,6 +209,8 @@ public class TeamsBot(IAsk ask)
     public static List<Msg> Messages(nint h, bool withText = false) => Scan(h, ControlType.Group).Where(g => g.Id.StartsWith("message-body-"))
         .Select(g => new Msg(g.Id, g.Class.Contains("MyMessage"), withText ? Body(g) : "")).ToList();
 
+    public static FlaUI.Core.AutomationElements.AutomationElement? LastBody(nint h) => Scan(h, ControlType.Group).LastOrDefault(g => g.Id.StartsWith("message-body-"))?.El;
+
     static string Body(Ui.Item g)
     {
         var parts = Ui.Scan(g.El, ControlType.Group, ControlType.Text, ControlType.Image);
