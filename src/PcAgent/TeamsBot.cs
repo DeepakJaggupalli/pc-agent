@@ -183,6 +183,7 @@ public class TeamsBot(IAsk ask)
             var now = Messages(h).LastOrDefault();
             if (now is { Mine: true } && now.Id != last)
             {
+                ReplyWatcher.Sent(chat, now.Id);
                 Store.Log($"Teams message sent to {chat}: {message}");
                 if (back != h) Native.BringToFront(back);   // so Teams shows a notification when they answer
                 return chat;
@@ -229,7 +230,9 @@ public class ReplyWatcher
 {
     public event Action<Reply>? Got;
     public string Access { get; private set; } = "not checked yet";
-    readonly Dictionary<string, string> _last = [];
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Last = new();
+    /// <summary>Marks our own message, so even an instant answer after it is noticed.</summary>
+    public static void Sent(string chat, string id) => Last[chat] = id;
     readonly HashSet<uint> _seen = [];
     readonly List<(string key, long at)> _recent = [];
     bool _first = true;
@@ -282,8 +285,8 @@ public class ReplyWatcher
         if (chat == "" || !Watched(chat)) return;
         var last = TeamsBot.Messages(h).LastOrDefault();
         if (last == null) return;
-        var known = _last.TryGetValue(chat, out var old);
-        _last[chat] = last.Id;
+        var known = Last.TryGetValue(chat, out var old);
+        Last[chat] = last.Id;
         if (!known || old == last.Id || last.Mine) return;
         var text = TeamsBot.Messages(h, true).LastOrDefault(m => m.Id == last.Id)?.Text ?? "";
         Raise(new Reply(chat, text, "Microsoft Teams", true));
