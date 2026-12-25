@@ -1,0 +1,43 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', '.github/workflows/build.yml']
+  workflow_dispatch: {}
+concurrency:
+  group: build
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet publish src/PcAgent -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=none -o out
+      - name: Use a normal screen size
+        continue-on-error: true
+        run: Set-DisplayResolution -Width 1600 -Height 900 -Force
+      - name: Test like a real user
+        run: |
+          $p = Start-Process "$pwd\out\PcAgent.exe" -ArgumentList '--selftest', "$pwd\test" -PassThru
+          if (-not $p.WaitForExit(900000)) { $p.Kill($true); Write-Host 'The test took too long' }
+          if (Test-Path test\results.txt) { Get-Content test\results.txt -Encoding utf8 } else { Write-Host 'No results' }
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test
+          path: |
+            test
+            !test/data
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PcAgent
+          path: out
+          retention-days: 30

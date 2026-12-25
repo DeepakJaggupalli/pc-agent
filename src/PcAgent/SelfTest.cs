@@ -1,0 +1,414 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Interop;
+using FlaUI.Core.Definitions;
+
+namespace PcAgent;
+
+/// <summary>Plays the part of a real user on GitHub's test computer: shows jobs, then checks they are repeated correctly.</summary>
+public static class SelfTest
+{
+    sealed class FakeAsk : IAsk
+    {
+        public Func<string, string, string[], int> Pick = (_, _, _) => 0;
+        public readonly List<string> Said = [];
+        public Task<int> Choose(string title, string text, params string[] options) { lock (Said) Said.Add($"ASKED {title}: {text.Replace('\n', ' ')} [{string.Join("/", options)}]"); return Task.FromResult(Pick(title, text, options)); }
+        public Task<string?> Text(string title, string text) { lock (Said) Said.Add($"ASKED {title}: {text}"); return Task.FromResult<string?>("typed answer"); }
+        public void Tell(string title, string text) { lock (Said) Said.Add($"TOLD {title}: {text}"); }
+    }
+
+    static readonly FakeAsk Ask = new();
+    static readonly List<Process> Started = [];
+    static string _out = ""; static int _failed; static int _no;
+
+    static void Line(string s) => File.AppendAllText(Path.Combine(_out, "results.txt"), s + "\n");
+    static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
+    static void Same(string want, string got) { if (want != got) throw new Exception($"wanted: {want}\n      got:    {got}"); }
+
+    static async Task Test(string name, Func<Task> body)
+    {
+        lock (Ask.Said) Ask.Said.Clear();
+        Ask.Pick = (_, _, _) => 0;
+        var t = Stopwatch.StartNew();
+        try { await Task.Run(body).WaitAsync(TimeSpan.FromSeconds(150)); Line($"PASS  {name}  ({t.Elapsed.TotalSeconds:0.0}s)"); }
+        catch (Exception e)
+        {
+            _failed++;
+            Line($"FAIL  {name}: {e.Message}\n      {(e.StackTrace ?? "").Split('\n').FirstOrDefault(l => l.Contains("SelfTest") || l.Contains("PcAgent"))?.Trim()}");
+            lock (Ask.Said) foreach (var s in Ask.Said) Line("      " + s);
+            Shot($"fail-{_failed}.png", 0);
+            Engine.Stop(); await Task.Delay(500);
+        }
+        foreach (var p in Started) try { p.Kill(true); p.Dispose(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        Started.Clear();
+        await Task.Delay(400);
+    }
+
+    static void Shot(string file, nint h)
+    {
+        var r = new Rectangle(0, 0, Native.GetSystemMetrics(0), Native.GetSystemMetrics(1));
+        if (h != 0) { Native.GetWindowRect(h, out var q); r = Rectangle.Intersect(r, Rectangle.FromLTRB(q.Left, q.Top, q.Right, q.Bottom)); }
+        using var b = new Bitmap(r.Width, r.Height);
+        using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, System.Drawing.Point.Empty, r.Size);
+        b.Save(Path.Combine(_out, file), ImageFormat.Png);
+    }
+
+    static async Task<string> Open(string mode, string title)
+    {
+        var log = Path.Combine(_out, $"log-{++_no}-{mode}.txt");
+        File.WriteAllText(log, "");
+        Started.Add(Process.Start(Environment.ProcessPath!, ["--testwindow", mode, log]));
+        await Window(title);
+        return log;
+    }
+
+    static async Task<nint> Window(string title)
+    {
+        for (int i = 0; i < 80; i++) { var h = Native.Windows().FirstOrDefault(w => Native.Title(w).Contains(title)); if (h != 0) { await Task.Delay(900); Native.BringToFront(h); return h; } await Task.Delay(250); }
+        throw new Exception($"the window {title} did not open");
+    }
+
+    // ---- the pretend user ----
+
+    static async Task UserClick(string window, string name, ControlType type, int nth = 0)
+    {
+        for (int i = 0; i < 25; i++)
+        {
+            var h = Native.Windows().FirstOrDefault(w => Native.Title(w).Contains(window));
+            var hits = h == 0 ? [] : Ui.Scan(Ui.FromHandle(h)!, type).Where(x => x.Name == name).ToList();
+            if (hits.Count > nth)
+            {
+                var (x, y) = Ui.Centre(hits[nth].El);
+                Native.MoveTo(x, y); await Task.Delay(900);
+                Native.Click(x, y); await Task.Delay(450);
+                return;
+            }
+            await Task.Delay(300);
+        }
+        throw new Exception($"the pretend user could not see {type} \"{name}\"");
+    }
+    static async Task UserTypes(string s) { Native.TypeText(s, false, default); await Task.Delay(250); }
+
+    static async Task<List<Step>> Lesson(Func<Task> job)
+    {
+        using var r = new Recorder();
+        await Task.Delay(300);
+        await job();
+        await Task.Delay(300);
+        var steps = r.Finish();
+        Line("      learned: " + string.Join(" > ", steps.Select(s => s.Describe())));
+        return steps;
+    }
+
+    static string Read(string log) => string.Join(",", File.ReadAllLines(log).Where(l => l != ""));
+
+    public static async Task<int> Run(string folder)
+    {
+        _out = Path.GetFullPath(folder); Directory.CreateDirectory(_out);
+        Store.Dir = Path.Combine(_out, "data"); Store.Load();
+        Hub.Setup(Ask);
+        App.TheBar = new Bar();
+        Store.S.StepDelayMs = 120;
+        Line($"screen {Native.GetSystemMetrics(0)}x{Native.GetSystemMetrics(1)}");
+
+        await Test("simple instructions are understood", () => { Words(); return Task.CompletedTask; });
+        await Test("lists from Excel are read", () => { Tables(); return Task.CompletedTask; });
+
+        await Test("show a form once, then do the rest of the list", async () =>
+        {
+            var log = await Open("form", "Order form");
+            var steps = await Lesson(async () =>
+            {
+                await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes("Asha Rao");
+                await UserClick("Order form", "Amount", ControlType.Edit); await UserTypes("1500");
+                await UserClick("Order form", "Save entry", ControlType.Button);
+            });
+            var r = Learner.Build("Orders", steps);
+            Same("Full name,Amount", string.Join(",", r.Columns));
+            Same("Type,Type,Click", string.Join(",", r.Steps.Select(s => s.Kind)));
+            Learner.AddRows(r, "Bala Iyer\t20\nChitra, D\t30.50\n\u0930\u0935\u093f\t40");
+            await Hub.RunRoutine(r, r.Done);
+            Same("Asha Rao|1500,Bala Iyer|20,Chitra, D|30.50,\u0930\u0935\u093f|40", Read(log));
+            Is(Ask.Said.Any(s => s.Contains("Please check the first one")), "it should ask to check the first one");
+            Is(r.Done == 4, "all four should be marked done");
+        });
+
+        await Test("show a list once, then approve all the others", async () =>
+        {
+            var log = await Open("list", "Task list");
+            var steps = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
+            var r = Learner.Build("Approvals", steps); r.UntilNoMore = true;
+            Is(r.Steps[0].Follow == Follow.Next, "the click should move to the next row");
+            await Hub.RunRoutine(r, r.Done);
+            Same("Invoice 1,Invoice 2,Invoice 3,Invoice 4,Invoice 5,Invoice 6", Read(log));
+            Is(Ask.Said.Any(s => s.Contains("5 done") && s.Contains("no more items")), "it should say 5 done and no more items");
+        });
+
+        await Test("show twice when finished rows disappear", async () =>
+        {
+            var log = await Open("vanish", "Task list");
+            var one = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
+            var two = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
+            var r = Learner.Build("Vanishing", one); Line("      " + Learner.Merge(r, two)); r.UntilNoMore = true;
+            Is(r.Steps[0].Follow == Follow.SamePlace, $"should use the same place, not {r.Steps[0].Follow}");
+            await Hub.RunRoutine(r, r.Done);
+            Same("Invoice 1,Invoice 2,Invoice 3,Invoice 4,Invoice 5,Invoice 6", Read(log));
+        });
+
+        await Test("showing twice finds what changes and what stays", async () =>
+        {
+            var log = await Open("form", "Order form");
+            async Task Job(string name) { await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes(name); await UserClick("Order form", "Amount", ControlType.Edit); await UserTypes("99"); await UserClick("Order form", "Save entry", ControlType.Button); }
+            var one = await Lesson(() => Job("First")); var two = await Lesson(() => Job("Second"));
+            var r = Learner.Build("Same amount", one); Line("      " + Learner.Merge(r, two));
+            Same("Full name", string.Join(",", r.Columns));
+            Learner.AddRows(r, "Third"); await Hub.RunRoutine(r, r.Done);
+            Same("First|99,Second|99,Third|99", Read(log));
+        });
+
+        await Test("passwords are never saved", async () =>
+        {
+            await Open("form", "Order form");
+            var steps = await Lesson(async () => { await UserClick("Order form", "PIN", ControlType.Edit); await UserTypes("hunter77"); await UserClick("Order form", "Save entry", ControlType.Button); });
+            Is(!Store.ToJson(steps).Contains("hunter77"), "the password was saved");
+            Is(steps.Any(s => s.Kind == StepKind.AskMe), "it should ask the user to type the password");
+        });
+
+        await Test("a missing button stops and asks", async () =>
+        {
+            var log = await Open("form", "Order form");
+            Store.S.FindTimeoutSec = 2;
+            Ask.Pick = (t, _, o) => t.StartsWith("I'm stuck") ? Array.IndexOf(o, "Skip this item") : 0;
+            var r = new Routine { Name = "Missing", Times = 2, Steps = [new Step { Kind = StepKind.Click, Target = new Target { Process = "PcAgent", WindowTitle = "Order form", Type = "Button", Name = "Not there" } }] };
+            await Hub.RunRoutine(r, 0);
+            Store.S.FindTimeoutSec = 12;
+            Is(Ask.Said.Count(s => s.Contains("I'm stuck")) == 2, "it should ask twice"); Same("", Read(log));
+        });
+
+        await Test("stop works in the middle", async () =>
+        {
+            var log = await Open("form", "Order form");
+            var r = new Routine { Name = "Long", Times = 200, CheckFirst = false, Steps = [new Step { Kind = StepKind.Click, Target = new Target { Process = "PcAgent", WindowTitle = "Order form", Type = "Button", Name = "Save entry" } }] };
+            var run = Hub.RunRoutine(r, 0);
+            await Task.Delay(4000); Engine.Stop();
+            var t = Stopwatch.StartNew(); await run; Is(t.ElapsedMilliseconds < 3000, "stopping took too long");
+            var n = File.ReadAllLines(log).Length; await Task.Delay(1200); Is(n > 1 && n < 200 && File.ReadAllLines(log).Length == n, $"it went on after stop ({n})");
+        });
+
+        await Test("Teams stand-in: send, notice the reply", async () =>
+        {
+            TeamsBot.ProcessName = "PcAgent";
+            var log = await Open("teams", "Microsoft Teams");
+            Reply? got = null; void Got(Reply x) => got = x;
+            Hub.Watcher.Got += Got;
+            Store.Data.Contacts.Clear();
+            await Engine.Run("test", async ct => { Same("Asha Rao", await Hub.Teams.Send("Asha", "Hello, can we meet at 5?", true, ct)); ReplyWatcher.Watch("Asha Rao"); });
+            Same("SENT Asha Rao: Hello, can we meet at 5?", string.Join("~", File.ReadAllLines(log)));
+            Is(Ask.Said.Any(s => s.Contains("Send this on Teams?")), "it should ask before sending");
+            for (int i = 0; i < 20 && got == null; i++) { await Task.Delay(500); Hub.Watcher.FromOpenChat(); }
+            Hub.Watcher.Got -= Got;
+            Is(got is { From: "Asha Rao", Text: "Sure, see you at 5" }, $"the reply was not noticed ({got})");
+        });
+
+        await Test("Teams stand-in: same names, search, drafts, and saying no", async () =>
+        {
+            var log = await Open("teams", "Microsoft Teams");
+            Store.Data.Contacts.Clear();
+            async Task Try(string who, string msg) => await Engine.Run("test", ct => Hub.Teams.Send(who, msg, true, ct));
+            Ask.Pick = (t, _, o) => t == "Which person?" ? Array.IndexOf(o, "Ravi Shah") : 0;
+            await Try("Ravi", "one");
+            await Try("Meera Iyer", "two");
+            await Try("Zubin Nobody", "three");
+            Ask.Pick = (t, _, _) => t == "Send this on Teams?" ? 1 : 0;
+            await Try("Asha Rao", "four");
+            Ask.Pick = (t, _, _) => t == "There is an unsent draft" ? 1 : 0;
+            await Try("Ravi Kumar", "five");
+            Same("SENT Ravi Shah: one~SENT Meera Iyer: two", string.Join("~", File.ReadAllLines(log)));
+        });
+        TeamsBot.ProcessName = "ms-teams";
+
+        await Test("AI instructions: uses the tools, asks before Delete, keeps to the rules", Ai);
+        await Test("Chrome: show a web form once, then do the rest", () => Chrome(false));
+        await Test("Chrome: show twice with a drop-down that changes", () => Chrome(true));
+
+        await Test("open an app, remember its place, open it again", async () =>
+        {
+            Launcher.Open("notepad");
+            var h = await Window("Notepad");
+            Native.PutAt(h, 120, 90, 520, 380, false); await Task.Delay(500);
+            var item = Workspace.Capture().FirstOrDefault(i => i.Name.Contains("Notepad")) ?? throw new Exception("Notepad was not remembered");
+            foreach (var p in Process.GetProcessesByName(item.Process)) p.Kill();
+            await Task.Delay(1200);
+            await Engine.Run("test", ct => Workspace.Restore([item], ct));
+            h = Native.Windows().First(w => Native.Title(w).Contains("Notepad"));
+            var at = Native.Place(h); Same("120,90,520,380", $"{at.x},{at.y},{at.w},{at.h}");
+            foreach (var p in Process.GetProcessesByName(item.Process)) p.Kill();
+        });
+
+        await Test("tidy a folder and undo it", () =>
+        {
+            var d = Path.Combine(_out, "tidy"); Directory.CreateDirectory(d);
+            foreach (var f in new[] { "a.jpg", "b.pdf", "c.zip", "keep.xyz" }) { File.WriteAllText(Path.Combine(d, f), "x"); File.SetLastWriteTime(Path.Combine(d, f), DateTime.Now.AddDays(-1)); }
+            Is(Extras.Tidy(Extras.Plan(d)) == 3, "three files should move"); Is(File.Exists(Path.Combine(d, "Pictures", "a.jpg")) && File.Exists(Path.Combine(d, "keep.xyz")), "wrong places");
+            Is(Extras.Undo() == 3 && File.Exists(Path.Combine(d, "a.jpg")), "undo failed");
+            Directory.Delete(d, true);
+            return Task.CompletedTask;
+        });
+
+        try { var (access, notes) = await Toasts.Read(); Line($"NOTE  Windows notifications: {access}, {notes.Count} showing"); } catch (Exception e) { Line("NOTE  Windows notifications cannot be read here: " + e.Message); }
+        try { Line("NOTE  voices: " + string.Join(", ", Voice.Names())); } catch (Exception e) { Line("NOTE  no voices here: " + e.Message); }
+
+        try { await Pictures(); Line("PASS  pictures of every page"); } catch (Exception e) { _failed++; Line("FAIL  pictures: " + e); }
+        Line(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
+        return _failed;
+    }
+
+    static void Words()
+    {
+        bool App(string a) => new[] { "chrome", "teams", "notepad" }.Contains(a.ToLowerInvariant());
+        string P(string s) => Commands.Parse(s, App, ["Daily report"]) is { } l ? string.Join(";", l.Select(c => $"{c.What}:{c.A}{(c.B == "" ? "" : "|" + c.B)}")) : "ai";
+        Same("App:chrome", P("open chrome")); Same("App:chrome;App:teams", P("Open chrome and teams")); Same("ai", P("open chrome, check demo courses"));
+        Same("Message:Ravi|I will be late", P("message Ravi: I will be late")); Same("Message:Ravi Kumar|call me", P("Tell Ravi Kumar on teams that call me")); Same("ai", P("tell me that joke"));
+        Same("ai", P("message Ravi: hello and then tell me when he replies")); Same("Site:github.com", P("go to github.com")); Same("Routine:Daily report", P("run daily report"));
+        Same("Site:https://www.google.com/search?q=python%20courses", P("search for python courses")); Same("Watch:Ravi", P("watch for replies from Ravi")); Same("Things:", P("open my things"));
+        Same("App:teams;Message:Asha|hi", P("open teams then message Asha: hi")); Same("Read:Asha Rao", P("read messages from Asha Rao"));
+        Is(TeamsBot.Fits("Ravi Kumar", "ravi") && TeamsBot.Fits("Ravi Kumar (External)", "kumar ravi") && !TeamsBot.Fits("Ravi Kumar", "rav shah"), "name matching"); Same("Ravi Kumar", TeamsBot.ChatIn("Chat | Ravi Kumar | Microsoft Teams"));
+        Same("B12", Ui.NextCell("B9", 3)); Same("\"A\" 3", Ui.NextCell("\"A\" 2", 1));
+    }
+
+    static void Tables()
+    {
+        string T(string s, int n) => string.Join(";", Learner.Table(s, n).Select(r => string.Join("|", r)));
+        Same("a|b;c|d", T("a\tb\r\nc\td\r\n", 2)); Same("Rao, Asha;Iyer, Bala", T("Rao, Asha\nIyer, Bala", 1)); Same("x,1|y \"q\"", T("\"x,1\",\"y \"\"q\"\"\"", 2));
+        var r = new Routine { Columns = ["Name", "City"], Example = new() { ["Name"] = "A", ["City"] = "Pune" } };
+        Is(Learner.AddRows(r, "City\tName\nDelhi\tB") == 1 && r.Rows[0]["Name"] == "B" && r.Rows[0]["City"] == "Delhi", "headings should set the order");
+    }
+
+    static async Task Chrome(bool dropdown)
+    {
+        var exe = Launcher.ChromePath(); if (exe == null) { Line("NOTE  Chrome is not installed here"); return; }
+        var page = Path.Combine(_out, "form.html");
+        File.WriteAllText(page, """
+            <!doctype html><meta charset=utf-8><title>Customer form</title><body style="font:16px sans-serif;padding:70px 24px">
+            <p><label>Full name <input id=n></label> <label>City <select id=c><option>Pune<option>Delhi<option>Chennai</select></label> <label>Amount <input id=a></label>
+            <button onclick="o.textContent+=n.value+'/'+c.value+'/'+a.value+' ; ';n.value='';a.value='';c.value='Pune'">Add customer</button></p><p id=o></p>
+            """);
+        var profile = Path.Combine(Path.GetTempPath(), "pcagent-chrome-" + Guid.NewGuid().ToString("N"));
+        Started.Add(Process.Start(exe, [$"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-position=20,0", "--window-size=960,640", new Uri(page).AbsoluteUri]));
+        var h = await Window("Customer form"); await Task.Delay(2500);
+        async Task Job(string name, string city, string amount)
+        {
+            await UserClick("Customer form", "Full name", ControlType.Edit); await UserTypes(name);
+            if (dropdown) { await UserClick("Customer form", "City", ControlType.ComboBox); await PickOption(city); }
+            await UserClick("Customer form", "Amount", ControlType.Edit); await UserTypes(amount);
+            await UserClick("Customer form", "Add customer", ControlType.Button);
+        }
+        var r = Learner.Build("Customers", await Lesson(() => Job("Asha", "Delhi", "10")));
+        if (dropdown) { Line("      " + Learner.Merge(r, await Lesson(() => Job("Bala", "Chennai", "20")))); Learner.AddRows(r, "Chitra\t30\tDelhi\nDev\t40\tChennai"); }
+        else Learner.AddRows(r, "Bala\t20\nChitra\t30");
+        Line("      columns: " + string.Join(", ", r.Columns));
+        await Hub.RunRoutine(r, r.Done);
+        await Task.Delay(500);
+        var text = string.Join(" ", Ui.Scan(Ui.FromHandle(h)!, ControlType.Text).Select(i => i.Name));
+        var want = dropdown ? "Asha/Delhi/10 ; Bala/Chennai/20 ; Chitra/Delhi/30 ; Dev/Chennai/40" : "Asha/Pune/10 ; Bala/Pune/20 ; Chitra/Pune/30";
+        Is(text.Contains(want), $"the page shows: {Regex.Match(text, "Asha/.*").Value}");
+    }
+
+    static async Task PickOption(string name)
+    {
+        for (int i = 0; i < 20; i++)
+        {
+            foreach (var w in Native.Windows().Where(w => Native.ProcessName(Native.Pid(w)) == "chrome"))
+                if (Ui.FromHandle(w) is { } root && Ui.Scan(root, ControlType.ListItem).FirstOrDefault(x => x.Name == name && !x.Offscreen) is { } hit)
+                { var (x, y) = Ui.Centre(hit.El); Native.MoveTo(x, y); await Task.Delay(900); Native.Click(x, y); await Task.Delay(450); return; }
+            await Task.Delay(250);
+        }
+        throw new Exception($"the pretend user could not see the option {name}");
+    }
+
+    /// <summary>A stand-in for the AI service: it answers with fixed steps and records what the app sent.</summary>
+    static async Task Ai()
+    {
+        var log = await Open("form", "Order form");
+        using var web = new HttpListener(); web.Prefixes.Add("http://localhost:18734/"); web.Start();
+        var sent = new List<JsonElement>(); var headers = new List<string>();
+        static IEnumerable<string> Strings(JsonElement e) => e.ValueKind switch { JsonValueKind.String => [e.GetString()!], JsonValueKind.Array => e.EnumerateArray().SelectMany(Strings), JsonValueKind.Object => e.EnumerateObject().SelectMany(p => Strings(p.Value)), _ => [] };
+        int Number(string what) { foreach (var b in Enumerable.Reverse(sent)) foreach (var s in Strings(b.GetProperty("messages")[b.GetProperty("messages").GetArrayLength() - 1])) { var m = Regex.Match(s, @"\[(\d+)\] " + Regex.Escape(what)); if (m.Success) return int.Parse(m.Groups[1].Value); } return -1; }
+        object Use(string name, object input) => new { type = "tool_use", id = "toolu_" + sent.Count, name, input };
+        object Turn(int n) => n switch
+        {
+            1 => Use("look", new { window = "Order form" }),
+            2 => Use("type", new { item = Number("Edit \"Full name\""), text = "Zed" }),
+            3 => Use("type", new { item = Number("Edit \"Amount\""), text = "77" }),
+            4 => Use("click", new { item = Number("Button \"Save entry\"") }),
+            5 => Use("click", new { item = Number("Button \"Delete all\"") }),
+            6 => Use("type", new { item = Number("Edit \"PIN\""), text = "1234" }),
+            7 => Use("open", new { what = "powershell" }),
+            8 => Use("see", new { }),
+            _ => new { type = "text", text = "Saved Zed with 77. I did not delete anything." }
+        };
+        var serve = Task.Run(async () =>
+        {
+            while (web.IsListening)
+            {
+                HttpListenerContext c; try { c = await web.GetContextAsync(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
+                sent.Add(JsonDocument.Parse(await new StreamReader(c.Request.InputStream, Encoding.UTF8).ReadToEndAsync()).RootElement);
+                headers.Add(c.Request.Headers["anthropic-beta"] ?? "");
+                var last = sent.Count > 8;
+                var body = JsonSerializer.SerializeToUtf8Bytes(new { id = "msg_" + sent.Count, type = "message", role = "assistant", model = "claude-opus-5-6", content = new[] { new { type = "thinking", thinking = "", signature = "sig" + sent.Count }, Turn(sent.Count) }, stop_reason = last ? "end_turn" : "tool_use", stop_sequence = (string?)null, usage = new { input_tokens = 1, output_tokens = 1 } });
+                c.Response.ContentType = "application/json"; await c.Response.OutputStream.WriteAsync(body); c.Response.Close();
+            }
+        });
+        AiAgent.TestServer = "http://localhost:18734";
+        Ask.Pick = (_, text, _) => text.Contains("Delete all") || text.Contains("powershell") ? 1 : 0;
+        string answer;
+        try { answer = await Hub.Instruct("Fill in the form for Zed with 77 and tidy up"); }
+        finally { AiAgent.TestServer = null; web.Stop(); }
+        await serve;
+        Same("Zed|77", Read(log));
+        Same("Saved Zed with 77. I did not delete anything.", answer);
+        Is(Ask.Said.Count(s => s.Contains("Is this OK?")) == 2, "it should ask for Delete and PowerShell");
+        Is(!Native.Windows().Any(w => Native.ProcessName(Native.Pid(w)) is "powershell" or "WindowsTerminal" && Native.Title(w).Contains("PowerShell")), "PowerShell was opened");
+        var final = sent[^1]; var all = final.GetRawText();
+        Is(all.Contains("password box"), "typing into the PIN box should be refused");
+        Is(all.Contains("\"sig1\"") && all.Contains("\"sig8\""), "earlier thinking must be sent back unchanged");
+        Is(all.Contains("image/jpeg"), "the picture should be sent");
+        for (int i = 1; i < sent.Count; i++)
+        {
+            var a = sent[i - 1].GetProperty("messages"); var b = sent[i].GetProperty("messages");
+            for (int k = 0; k < a.GetArrayLength(); k++) Is(a[k].GetRawText() == b[k].GetRawText(), $"earlier message {k} changed between requests");
+        }
+        Same("default", final.GetProperty("fallbacks").GetString()!); Is(headers.All(x => x.Contains("server-side-fallback-2026-07-01")), "fallback header missing");
+        Same("ephemeral", final.GetProperty("cache_control").GetProperty("type").GetString()!); Same("medium", final.GetProperty("output_config").GetProperty("effort").GetString()!);
+        Is(Hub.LastSteps.Count >= 3, "the steps should be kept so they can become a routine");
+    }
+
+    static async Task Pictures()
+    {
+        Store.Data.Contacts.Clear(); Store.Data.Contacts.AddRange([new Contact { Name = "Asha Rao", Email = "asha@example.com" }, new Contact { Name = "Ravi Kumar", Trusted = true }]);
+        Store.Data.Routines.Clear();
+        var r = new Routine { Name = "Add customers", Columns = ["Full name", "City", "Amount"], Example = new() { ["Full name"] = "Asha Rao", ["City"] = "Pune", ["Amount"] = "1500" }, Done = 2 };
+        r.Rows = [new(r.Example), new() { ["Full name"] = "Bala Iyer", ["City"] = "Delhi", ["Amount"] = "900" }, new() { ["Full name"] = "Chitra Das", ["City"] = "Chennai", ["Amount"] = "2100" }];
+        Target F(string type, string name) => new() { Process = "chrome", Type = type, Name = name };
+        r.Steps = [new Step { Kind = StepKind.Type, Text = "{Full name}", Target = F("Edit", "Full name") }, new Step { Kind = StepKind.Click, Target = F("ListItem", "{City}") }, new Step { Kind = StepKind.Type, Text = "{Amount}", Target = F("Edit", "Amount") }, new Step { Kind = StepKind.Click, Target = F("Button", "Add customer"), AskFirst = false }];
+        Store.Data.Routines.Add(r); Store.Data.Routines.Add(new Routine { Name = "Approve invoices", UntilNoMore = true });
+        Store.Data.Startup.AddRange([new StartupItem { Name = "Microsoft Teams", Open = "ms-teams:" }, new StartupItem { Name = "Demo courses", Open = "https://example.com/courses", Maximised = true }]);
+        Store.Data.Schedule.Add(new ScheduleItem { Routine = "Approve invoices" });
+        var w = new MainWindow { Left = 0, Top = 0, WindowStartupLocation = WindowStartupLocation.Manual, Width = Math.Min(1140, SystemParameters.WorkArea.Width), Height = Math.Min(770, SystemParameters.WorkArea.Height) };
+        w.Show(); w.Activate();
+        var h = new WindowInteropHelper(w).Handle;
+        foreach (var p in new[] { "PageDo", "PageTeach", "PageTeams", "PageStart", "PageSchedule", "PageHistory", "PageSettings" }) { w.Show(p); await Task.Delay(900); Shot($"page-{p[4..].ToLowerInvariant()}.png", h); }
+        w.Show("PageTeach"); w.Tabs.SelectedIndex = 1; await Task.Delay(700); Shot("page-teach-steps.png", h);
+        w.Tabs.SelectedIndex = 2; await Task.Delay(500); Shot("page-teach-repeat.png", h);
+        w.Hide();
+        var q = Dialogs.Question("Send this on Teams?", "To: Asha Rao\n\nHello, can we meet at 5?", null, ["Send", "Don't send"], _ => { }); q.Show(); await Task.Delay(700); Shot("ask.png", new WindowInteropHelper(q).Handle); q.Close();
+        var m = Dialogs.MessageCard(new Reply("Asha Rao", "Sure, see you at 5. Please bring the report.", "Microsoft Teams", true)); m.Left = 60; m.Top = 60; m.Show(); await Task.Delay(700); Shot("reply.png", new WindowInteropHelper(m).Handle); m.Close();
+    }
+}
