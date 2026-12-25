@@ -73,6 +73,7 @@ public class Step
             else Text = value;
         }
     }
+    [JsonIgnore] public string KindName => MainWindow.NameOf(Kind);
     [JsonIgnore] public string Where => Target == null ? "" : Target.ToString();
     public string Describe() => Kind switch
     {
@@ -205,6 +206,8 @@ public static class Store
             Log("Saved data could not be read. A copy was kept and settings were reset.");
         }
     }
+
+    public static void Replace(Data d) { d.Settings.EncryptedKey = S.EncryptedKey; Data = d; Save(); }
 
     public static void Save()
     {

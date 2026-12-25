@@ -13,7 +13,7 @@ public partial class App : Application
     Forms.NotifyIcon? _tray;
     HwndSource? _keys;
     MainWindow? _main;
-    Bar? _bar;
+    public static Bar TheBar { get; set; } = null!;
     bool _locked, _told;
     readonly CancellationTokenSource _life = new();
 
@@ -31,7 +31,7 @@ public partial class App : Application
         DispatcherUnhandledException += (_, x) => { x.Handled = true; Store.Log("Problem: " + x.Exception); Hub.Ask?.Tell("Something went wrong", x.Exception.Message); };
         Store.Load();
         Hub.Setup(new Dialogs());
-        _bar = new Bar();
+        TheBar = new Bar();
         MainWindow = _main = new MainWindow();
         _main.Closing += (_, c) =>
         {
