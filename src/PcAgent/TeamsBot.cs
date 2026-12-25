@@ -28,7 +28,9 @@ public class TeamsBot(IAsk ask)
 
     public static nint Window()
     {
-        var all = Native.Windows().Where(h => Native.ProcessName(Native.Pid(h)).Equals(ProcessName, StringComparison.OrdinalIgnoreCase) && Native.Title(h).Contains("Microsoft Teams")).ToList();
+        // Its pop-ups are windows too, so look only at a full-size one.
+        bool Big(nint h) { Native.GetWindowRect(h, out var r); return Native.IsIconic(h) || r.Right - r.Left >= 500 && r.Bottom - r.Top >= 400; }
+        var all = Native.Windows().Where(h => Big(h) && Native.ProcessName(Native.Pid(h)).Equals(ProcessName, StringComparison.OrdinalIgnoreCase) && Native.Title(h).Contains("Microsoft Teams")).ToList();
         var main = all.FirstOrDefault(h => Native.Title(h).Split(" | ").Length >= 3);
         return main != 0 ? main : all.FirstOrDefault();
     }
@@ -218,6 +220,14 @@ public class TeamsBot(IAsk ask)
         return lines.Count > 0 ? string.Join(" ", lines) : content.Name != "" ? content.Name : g.Name;
     }
 
+    /// <summary>Opens the chat and returns the last thing the other side wrote.</summary>
+    public async Task<string> Latest(string who, CancellationToken ct)
+    {
+        await OpenChat(who, ct);
+        await Task.Delay(1200, ct);
+        return Messages(Window(), true).LastOrDefault(m => !m.Mine)?.Text ?? "";
+    }
+
     /// <summary>The latest messages from the open chat, for "what did they say".</summary>
     public async Task<string> Read(string who, int count, CancellationToken ct)
     {
@@ -225,88 +235,5 @@ public class TeamsBot(IAsk ask)
         await Task.Delay(1200, ct);
         var all = Messages(Window(), true).TakeLast(count).ToList();
         return all.Count == 0 ? $"I see no messages in the chat with {chat}." : string.Join("\n", all.Select(m => $"{(m.Mine ? "You" : chat)}: {m.Text}"));
-    }
-}
-
-public sealed record Reply(string From, string Text, string App, bool CanReply);
-
-/// <summary>Keeps an eye out for replies, from Windows notifications and from the open Teams chat.</summary>
-public class ReplyWatcher
-{
-    public event Action<Reply>? Got;
-    public string Access { get; private set; } = "not checked yet";
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Last = new();
-    /// <summary>Marks our own message, so even an instant answer after it is noticed.</summary>
-    public static void Sent(string chat, string id) => Last[chat] = id;
-    readonly HashSet<uint> _seen = [];
-    readonly List<(string key, long at)> _recent = [];
-    bool _first = true;
-    string _error = "";
-
-    static bool Watched(string name) => Store.S.WatchEveryone || Store.Data.Contacts.Any(c => c.Watch && (TeamsBot.Same(c.Name, name) || c.TeamsName != "" && TeamsBot.Same(c.TeamsName, name) || TeamsBot.Fits(name, c.Name)));
-
-    public static void Watch(string name)
-    {
-        var c = Store.Data.Contacts.FirstOrDefault(c => TeamsBot.Same(c.Name, name) || TeamsBot.Same(c.TeamsName, name));
-        if (c == null) Store.Data.Contacts.Add(new Contact { Name = name, Watch = true }); else c.Watch = true;
-        Store.Save();
-    }
-
-    public async Task Loop(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                if (Store.S.WatchTeams) { await FromNotifications(); FromOpenChat(); }
-                _error = "";
-            }
-            catch (Exception e) when (e is not OperationCanceledException) { if (_error != e.Message) Store.Log("While watching for replies: " + e.Message); _error = e.Message; }
-            await Task.Delay(3000, ct);
-        }
-    }
-
-    public async Task FromNotifications()
-    {
-        var (access, list) = await Toasts.Read();
-        Access = access;
-        foreach (var t in list)
-        {
-            if (!_seen.Add(t.Id) || _first) continue;
-            if (!Store.S.WatchApps.Split(',').Any(a => a.Trim() != "" && t.App.Contains(a.Trim(), StringComparison.OrdinalIgnoreCase))) continue;
-            bool teams = t.App.Contains("Teams", StringComparison.OrdinalIgnoreCase);
-            if (teams && !Watched(t.Title)) continue;
-            Raise(new Reply(t.Title, t.Body, t.App, teams));
-        }
-        _first = false;
-    }
-
-    public void FromOpenChat()
-    {
-        if (Engine.Busy && TeamsBot.ProcessName == "ms-teams") return;
-        var h = TeamsBot.Window();
-        if (h == 0) return;
-        var chat = TeamsBot.ChatIn(Native.Title(h));
-        if (chat == "" || !Watched(chat)) return;
-        var last = TeamsBot.Messages(h).LastOrDefault();
-        if (last == null) return;
-        var known = Last.TryGetValue(chat, out var old);
-        Last[chat] = last.Id;
-        if (!known || old == last.Id || last.Mine) return;
-        var text = TeamsBot.Messages(h, true).LastOrDefault(m => m.Id == last.Id)?.Text ?? "";
-        Raise(new Reply(chat, text, "Microsoft Teams", true));
-    }
-
-    void Raise(Reply r)
-    {
-        // The same message can arrive both ways; tell the user once.
-        var now = Environment.TickCount64;
-        var text = r.Text.Length > 40 ? r.Text[..40] : r.Text;
-        var key = (r.From.Split(' ')[0] + "|" + text).ToLowerInvariant();
-        _recent.RemoveAll(x => now - x.at > 90_000);
-        if (_recent.Any(x => x.key == key)) return;
-        _recent.Add((key, now));
-        Store.Log($"New message from {r.From} ({r.App})");
-        Got?.Invoke(r);
     }
 }

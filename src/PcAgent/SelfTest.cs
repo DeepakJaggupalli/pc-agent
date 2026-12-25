@@ -217,7 +217,7 @@ public static class SelfTest
             await Engine.Run("test", async ct => { Same("Asha Rao", await Hub.Teams.Send("Asha", "Hello, can we meet at 5?", true, ct)); ReplyWatcher.Watch("Asha Rao"); });
             Same("SENT Asha Rao: Hello, can we meet at 5?", string.Join("~", File.ReadAllLines(log)));
             Is(Ask.Said.Any(s => s.Contains("Send this on Teams?")), "it should ask before sending");
-            for (int i = 0; i < 20 && got == null; i++) { await Task.Delay(500); Hub.Watcher.FromOpenChat(); }
+            for (int i = 0; i < 20 && got == null; i++) { await Task.Delay(500); Hub.Watcher.FromTeams(); }
             Hub.Watcher.Got -= Got;
             Is(got is { From: "Asha Rao", Text: "Sure, see you at 5" }, $"the reply was not noticed ({got})");
         });
@@ -228,8 +228,13 @@ public static class SelfTest
             Store.Data.Contacts.Clear();
             async Task Try(string who, string msg) => await Engine.Run("test", ct => Hub.Teams.Send(who, msg, true, ct));
             Ask.Pick = (t, _, o) => t == "Which person?" ? Array.IndexOf(o, "Ravi Shah") : 0;
+            Reply? got = null; void Got(Reply x) => got = x;
+            Hub.Watcher.Got += Got; ReplyWatcher.Watch("Ravi Shah"); Hub.Watcher.FromTeams();
             await Try("Ravi", "one");
             await Try("Meera Iyer", "two");
+            for (int i = 0; i < 12 && got == null; i++) { await Task.Delay(400); Hub.Watcher.FromTeams(); }
+            Hub.Watcher.Got -= Got;
+            Is(got is { From: "Ravi Shah", Text: "" }, $"the unread mark in the list was not noticed ({got})");
             await Try("Zubin Nobody", "three");
             Ask.Pick = (t, _, _) => t == "Send this on Teams?" ? 1 : 0;
             await Try("Asha Rao", "four");
@@ -237,11 +242,37 @@ public static class SelfTest
             await Try("Ravi Kumar", "five");
             Same("SENT Ravi Shah: one~SENT Meera Iyer: two", string.Join("~", File.ReadAllLines(log)));
         });
+        await Test("teams", "Teams stand-in: a pop-up while the Teams window is closed", async () =>
+        {
+            await Task.Delay(1000); Store.Data.Contacts.Clear(); ReplyWatcher.Watch("Asha Rao");
+            await Open("popup", "Microsoft Teams");
+            Reply? got = null; void Got(Reply x) => got = x;
+            Hub.Watcher.Got += Got; Hub.Watcher.FromTeams(); Hub.Watcher.Got -= Got;
+            Is(got is { From: "Asha Rao", Text: "Are you free now?" }, $"the pop-up was not read ({got})");
+            Is(TeamsBot.Window() == 0, "a pop-up must not be taken for the Teams window");
+        });
         TeamsBot.ProcessName = "ms-teams";
 
         await Test("ai", "AI instructions: uses the tools, asks before Delete, keeps to the rules", Ai);
         await Test("chrome", "Chrome: show a web form once, then do the rest", () => Chrome(false));
         await Test("chrome", "Chrome: show twice with a drop-down that changes", () => Chrome(true));
+
+        await Test("chrome", "a covered page is still read live", async () =>
+        {
+            var exe = Launcher.ChromePath(); if (exe == null) return;
+            var page = Path.Combine(_out, "tick.html"); File.WriteAllText(page, "<!doctype html><title>Ticking page</title><p id=t>tick 0</p><script>let n=0;setInterval(()=>t.textContent=\u0027tick \u0027+(++n),500)</script>");
+            Started.Add(Process.Start(exe, [$"--user-data-dir={Path.Combine(Path.GetTempPath(), "pcagent-tick-" + Guid.NewGuid().ToString("N"))}", "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-position=100,60", "--window-size=700,500", new Uri(page).AbsoluteUri]));
+            var h = await Window("Ticking page"); await Task.Delay(2500);
+            int Tick() => Ui.Scan(Ui.FromHandle(h)!, ControlType.Text).Select(i => Regex.Match(i.Name, @"^tick (\d+)$")).Where(m => m.Success).Select(m => int.Parse(m.Groups[1].Value)).DefaultIfEmpty(-1).Max();
+            async Task<int> Moves() { var a = Tick(); await Task.Delay(4000); return Tick() - a; }
+            var open = await Moves();
+            Launcher.Open("notepad"); var n = await Window("Notepad"); Native.PutAt(n, 0, 0, 1600, 860, true); await Task.Delay(3000);
+            var covered = await Moves();
+            Native.ShowWindow(h, 6); await Task.Delay(1500); var small = await Moves();
+            foreach (var p in Process.GetProcessesByName(Native.ProcessName(Native.Pid(n)))) p.Kill();
+            Line($"NOTE  Chrome page changes seen in 4 seconds: open {open}, covered {covered}, minimised {small}");
+            Is(open > 0, "an open page should be read live");
+        });
 
         await Test("ai", "open an app, remember its place, open it again", async () =>
         {

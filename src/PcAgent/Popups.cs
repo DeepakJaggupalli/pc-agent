@@ -136,8 +136,19 @@ public class Dialogs : IAsk
     /// <summary>Someone wrote: offer to read it out, answer it or leave it.</summary>
     public static void Message(Reply r)
     {
-        if (Store.S.ReadAloud) Voice.Say($"{r.From} says: {r.Text}");
+        if (Store.S.ReadAloud) Voice.Say(r.Text == "" ? $"{r.From} sent you a message" : $"{r.From} says: {r.Text}");
         if (Store.S.Popups) Make.ShowInCorner(MessageCard(r));
+    }
+
+    static async void ReadOut(Reply r, Window w)
+    {
+        if (r.Text != "") { Voice.Say($"{r.From} says: {r.Text}"); return; }
+        w.Close();
+        var text = "";
+        if (!await Engine.Run($"Read the message from {r.From}", async ct => text = await Hub.Teams.Latest(r.From, ct))) { Hub.Ask.Tell("Busy", "I am still busy with another job."); return; }
+        if (text == "") return;
+        Voice.Say($"{r.From} says: {text}");
+        Make.ShowInCorner(MessageCard(r with { Text = text }));
     }
 
     public static Window MessageCard(Reply r)
@@ -146,13 +157,13 @@ public class Dialogs : IAsk
         Window w = null!;
         p.Children.Add(Make.Text(r.From, 15, true));
         p.Children.Add(Make.Text(r.App, 12, false, true));
-        var body = Make.Text(r.Text.Length > 600 ? r.Text[..600] + "..." : r.Text); body.Margin = new Thickness(0, 6, 0, 12);
+        var body = Make.Text(r.Text == "" ? "Sent you a message. Read out opens the chat in Teams and reads it to you." : r.Text.Length > 600 ? r.Text[..600] + "..." : r.Text); body.Margin = new Thickness(0, 6, 0, 12);
         p.Children.Add(body);
         var box = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60, MaxHeight = 160, Margin = new Thickness(0, 0, 8, 8) };
         var send = new WrapPanel(); var first = new WrapPanel();
         var write = new StackPanel { Visibility = Visibility.Collapsed };
         write.Children.Add(box); write.Children.Add(send);
-        first.Children.Add(Make.Button("Read out", () => Voice.Say($"{r.From} says: {r.Text}"), !r.CanReply));
+        first.Children.Add(Make.Button("Read out", () => ReadOut(r, w), !r.CanReply));
         if (r.CanReply) first.Children.Add(Make.Button("Reply", () => { first.Visibility = Visibility.Collapsed; write.Visibility = Visibility.Visible; w.Activate(); box.Focus(); }, true));
         first.Children.Add(Make.Button("Ignore", () => w.Close()));
         send.Children.Add(Make.Button("Send", async () =>
