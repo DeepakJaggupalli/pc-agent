@@ -54,6 +54,8 @@ class TestReceiver : BroadcastReceiver() {
             "chats" -> JSONArray(Listener.recent().map { x -> JSONObject().put("name", x.name).put("app", x.pkg).put("reply", x.reply != null).put("lines", JSONArray(x.lines.map { (if (it.mine) "me: " else "") + it.text })) }).toString()
             "reply" -> { val x = Listener.find(a)!!; Listener.answer(c, x, b); Listener.sent(c, x, b); "ok" }
             "person" -> { Store.people.add(Person().from(JSONObject(a))); Store.save(); "ok" }
+            // As if the chat app had opened the chat and lost the text on the way.
+            "lost" -> main { Engine.run("Testing") { val p = Store.people.first { it.name == a }; val open = { Messenger.open(c, p, "sms", "") }; Messenger(s!!).press(open(), b, "Messages", p) { open() }; null } }
             "server" -> { Ai.server = a; "ok" }
             "key" -> { Store.aiKey = a; "ok" }
             "apps" -> c.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).joinToString(" ") { it.activityInfo.packageName }

@@ -98,7 +98,7 @@ class Messenger(private val s: AgentService) {
         if ((!sure || Store.prefs.askBeforeSending && !p.trusted) && !Overlay.yes(if (way == "sms") "Send this text message?" else "Send this on $name?", "To: ${p.name} (${if (way == "teams") p.email else p.phone})\n\n$message", "Send", "Don't send")) throw Declined("sending to ${p.name}")
         Engine.status("Opening $name")
         val pkg = open(s, p, way, message)
-        press(pkg, message, name)
+        press(pkg, message, name, p) { open(s, p, way, message) }
         // From now on tell the owner when they answer.
         val saved = Store.people.firstOrNull { it === p || it.name == p.name } ?: p.also { Store.people.add(it) }
         saved.watch = true; if (saved.via == "") saved.via = way
@@ -106,29 +106,79 @@ class Messenger(private val s: AgentService) {
         return p.name
     }
 
-    private fun box(pkg: String, text: String): Pair<Win, Node>? {
+    /** A message of only smileys has no letters to compare. */
+    private fun holds(box: String, text: String): Boolean {
+        fun bare(t: String) = t.filterNot { it.isWhitespace() }
         val want = plain(text).take(60)
-        for (w in Screen.windows(s)) if (w.app == pkg) w.all.firstOrNull { it.editable && it.seen && plain(it.text).startsWith(want) }?.let { return w to it }
+        return if (want != "") plain(box).startsWith(want) else bare(box).startsWith(bare(text).take(60))
+    }
+
+    private fun box(pkg: String, text: String): Pair<Win, Node>? {
+        for (w in Screen.windows(s)) if (w.app == pkg) w.all.firstOrNull { it.editable && it.seen && holds(it.text, text) }?.let { return w to it }
         return null
     }
 
-    /** Presses Send beside the box that holds the text, and checks that the text left the box. */
-    private fun press(pkg: String, text: String, name: String) {
-        var end = SystemClock.uptimeMillis() + 25_000; var hit: Pair<Win, Node>? = null
+    /** The empty box at the bottom of a chat that has this person's name or number at the top. */
+    private fun emptyBox(pkg: String, p: Person): Node? {
+        val number = p.phone.filter { it.isDigit() }.takeLast(7); val high = s.size().y
+        for (w in Screen.windows(s)) if (w.app == pkg) {
+            val n = w.all.singleOrNull { it.editable && it.seen } ?: continue
+            if (n.box.centerY() < high / 2 || n.value(n.label) != "") continue
+            val top = w.all.filter { it.seen && !it.editable && it.box.centerY() < high / 5 }.map { it.text.ifEmpty { it.desc } }
+            if (top.any { fits(it, p.name) || number.length == 7 && number in it.filter { c -> c.isDigit() } }) return n
+        }
+        return null
+    }
+
+    /** The buttons that may be Send, the most likely one first. It may need a moment to appear or wake up once there is text. */
+    private fun buttons(pkg: String, text: String, name: String): List<Node> {
+        val start = SystemClock.uptimeMillis()
+        while (true) {
+            val waited = SystemClock.uptimeMillis() - start
+            val (w, n) = box(pkg, text) ?: throw Stuck("The text left the box in $name before I pressed Send. Please check it there.")
+            // Beside the box or below it, but not above it: there are the messages.
+            val high = n.box.height(); val near = w.all.filter { it.seen && !it.editable && it.info.isClickable && it.box.centerX() > n.box.centerX() && it.box.centerY() > n.box.top - high / 4 && it.box.centerY() < n.box.bottom + high }
+            val named = near.filter { it.id == "send" || it.name.startsWith("send", true) }.sortedBy { it.name.length }
+            // On a phone in another language only its inner name says so, and other things may have that word in theirs.
+            val inner = near.filter { it !in named && Regex("(?i)(^|[^a-z])send([^a-z]|$)").containsMatchIn(it.id) }.sortedByDescending { it.id.contains("button", true) }
+            if (named.any { it.on } || waited > 1500 && inner.any { it.on }) return (named + inner).filter { it.on }
+            if (waited > 3000) {
+                if (named.isNotEmpty() || inner.isNotEmpty()) throw Stuck("The Send button in $name is greyed out.")
+                return listOf(near.filter { it.on && it.box.centerY() < n.box.bottom + high / 4 }.maxByOrNull { it.box.right } ?: throw Missing("the Send button in $name"))
+            }
+            Engine.sleep(250)
+        }
+    }
+
+    /** Presses Send beside the box that holds the text, and checks that the text left the box. [open] opens the chat once more. */
+    fun press(pkg: String, text: String, name: String, p: Person, open: () -> Unit) {
+        val start = SystemClock.uptimeMillis(); var end = start + 25_000; var hit: Pair<Win, Node>? = null; var typed = false; var again = false
         while (hit == null) {
-            Engine.sleep(300); hit = box(pkg, text)
-            if (hit == null && SystemClock.uptimeMillis() > end) {
+            Engine.sleep(300); hit = box(pkg, text); val now = SystemClock.uptimeMillis()
+            // Now and then a chat app opens the chat but loses the text on the way. Then type it.
+            if (hit == null && !typed && now > start + 6000) emptyBox(pkg, p)?.let { try { s.write(it, text); typed = true } catch (e: Gone) { } }
+            // Or it does not come up at all.
+            if (hit == null && !again && now > start + 9000 && Screen.windows(s).none { it.app == pkg }) { again = true; end += 5000; open() }
+            if (hit == null && now > end) {
                 val says = Screen.windows(s).firstOrNull { it.app == pkg }?.root?.says?.replace('\n', ' ').orEmpty()
                 throw Stuck("$name did not open a chat with this text in it." + if (says != "") " It shows: ${short(says, 160)}" else "")
             }
         }
         s.settle(2500, 400)
-        val (w, n) = box(pkg, text) ?: hit
-        val beside = w.all.filter { it.seen && it.on && !it.editable && it.info.isClickable && it.box.centerY() > n.box.top - n.box.height() && it.box.centerY() < n.box.bottom + n.box.height() && it.box.centerX() > n.box.centerX() }
-        val send = beside.firstOrNull { it.id == "send" } ?: beside.firstOrNull { Regex("(?i)\\bsend\\b").containsMatchIn(it.name + " " + it.id.replace('_', ' ')) } ?: beside.maxByOrNull { it.box.right } ?: throw Missing("the Send button in $name")
+        if (typed && plain((box(pkg, text) ?: hit).second.text) != plain(text)) throw Stuck("The box in $name does not show exactly this text. Please check it there.")
         Engine.status("Sending")
-        s.press(send)
-        end = SystemClock.uptimeMillis() + 6000
-        while (box(pkg, text) != null) { Engine.sleep(250); if (SystemClock.uptimeMillis() > end) throw Stuck("I pressed Send, but the text is still in the box. Please check it in $name.") }
+        val all = buttons(pkg, text, name)
+        for ((i, send) in all.withIndex()) {
+            try { s.press(send) } catch (e: Gone) { if (i == all.size - 1) throw e; continue }
+            end = SystemClock.uptimeMillis() + if (i < all.size - 1) 4000 else 6000
+            // Sent means that the chat is still there and its box no longer holds the text.
+            while (true) {
+                val full = box(pkg, text) != null
+                if (!full && Screen.windows(s).any { w -> w.app == pkg && w.all.any { it.editable && it.seen } }) return
+                if (SystemClock.uptimeMillis() > end) { if (full) break; throw Stuck("I pressed Send, but I cannot see whether the message went out. Please check it in $name.") }
+                Engine.sleep(250)
+            }
+        }
+        throw Stuck("I pressed Send, but the text is still in the box. Please check it in $name.")
     }
 }

@@ -7,7 +7,7 @@ OUT = os.environ.get("OUT", "phone-test"); os.makedirs(OUT, exist_ok=True)
 PKG = "app.phoneagent"; results = []; APK = sys.argv[1] if len(sys.argv) > 1 else "app-check.apk"
 PARTS = {"forms": ["sees_the_screen", "repeats_a_form", "starts_from", "takes_a_shared", "compose_form", "repeats_on_a_web_page", "carries_out", "reaches_the_ai", "shows_its_pages", "is_set_up", "the_published"],
          "lists": ["approves_a_list", "learns_from_two", "presses_every", "stops_at_once", "waits_while"],
-         "apps": ["modern_list", "compose_list", "repeats_in_chrome", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text"]}
+         "apps": ["modern_list", "compose_list", "repeats_in_chrome", "follows_simple", "understands_plain", "replies_to", "answers_for", "sends_a_text", "types_a_text"]}
 only = PARTS.get(os.environ.get("PART", ""), [])
 
 def adb(*a, timeout=60):
@@ -328,11 +328,20 @@ def sends_a_text_message():
     call("person", '{"name":"Ravi Kumar","phone":"+15551234567","via":"sms"}'); home(); call("say", "Message Ravi: I will be 10 minutes late")
     x = wait("the question before sending", lambda: find("Send", own=True), 20); shot("ask-send"); touch(*centre(x)); a = finish(70, ())
     assert a.startswith("Sent to Ravi Kumar."), a
-    sent = sh("content query --uri content://sms/sent --projection address:body") + sh("content query --uri content://sms/outbox --projection address:body") + sh("content query --uri content://sms/failed --projection address:body")
-    if "I will be 10 minutes late" not in sent and "Error while accessing" in sent:
+    was_sent("I will be 10 minutes late")
+
+def was_sent(text):
+    sent = "".join(sh(f"content query --uri content://sms/{box} --projection address:body") for box in ("sent", "outbox", "failed"))
+    if text not in sent and "Error while accessing" in sent:
         # This phone does not let anyone read the list of messages, so look at the conversation instead.
-        sh("am start -a android.intent.action.SENDTO -d sms:+15551234567"); wait("the message in the conversation", lambda: find("I will be 10 minutes late", contains=True), 20); return
-    assert "I will be 10 minutes late" in sent, f"not in the phone's sent messages: {sent[:500]}"
+        sh("am start -a android.intent.action.SENDTO -d sms:+15551234567"); wait("the message in the conversation", lambda: find(text, contains=True), 20); return
+    assert text in sent, f"not in the phone's sent messages: {sent[:500]}"
+
+@test
+def types_a_text_that_got_lost():
+    """Now and then a chat app opens the chat but loses the text on the way."""
+    page("Form"); call("lost", "Ravi Kumar", "See you at the station"); time.sleep(3); wait("the end", lambda: not state()["busy"], 60); shot("typed")
+    was_sent("See you at the station")
 
 @test
 def stops_at_once():
@@ -434,7 +443,7 @@ def number_any(body, words):
 
 @test
 def shows_its_pages():
-    call("open", "Main"); time.sleep(2); shot("page-do")
+    call("open", "Main"); time.sleep(2); tap("Do"); shot("page-do")
     for t in ("Teach", "Replies", "More"): tap(t, contains=False); time.sleep(0.8); shot(f"page-{t.lower()}")
     tap("Teach")
     if "Orders" in state()["jobs"]:
