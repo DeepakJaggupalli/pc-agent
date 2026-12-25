@@ -26,7 +26,11 @@ jobs:
   test:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [basics, learn, teams, ai, chrome, pages]
     steps:
       - uses: actions/setup-dotnet@v5
         with:
@@ -40,14 +44,14 @@ jobs:
         run: Set-DisplayResolution -Width 1600 -Height 900 -Force
       - name: Test like a real user
         run: |
-          $p = Start-Process "$pwd\out\PcAgent.exe" -ArgumentList '--selftest', "$pwd\test" -PassThru
-          if (-not $p.WaitForExit(900000)) { $p.Kill($true); Write-Host 'The test took too long' }
+          $p = Start-Process "$pwd\out\PcAgent.exe" -ArgumentList '--selftest', "$pwd\test", "${{ matrix.group }}" -PassThru
+          if (-not $p.WaitForExit(420000)) { $p.Kill($true); Write-Host 'The test took too long' }
           if (Test-Path test\results.txt) { Get-Content test\results.txt -Encoding utf8 } else { Write-Host 'No results' }
           exit $p.ExitCode
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: test
+          name: test-${{ matrix.group }}
           path: |
             test
             !test/data

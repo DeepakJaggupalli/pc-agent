@@ -22,7 +22,7 @@ public partial class App : Application
         base.OnStartup(e);
         var a = e.Args;
         if (a.Length > 2 && a[0] == "--testwindow") { ShutdownMode = ShutdownMode.OnLastWindowClose; new TestWindow(a[1], a[2]).Show(); return; }
-        if (a.Length > 1 && a[0] == "--selftest") { Shutdown(await SelfTest.Run(a[1])); return; }
+        if (a.Length > 1 && a[0] == "--selftest") { Shutdown(await SelfTest.Run(a[1], a.Length > 2 ? a[2] : "")); return; }
 
         _one = new Mutex(true, "PcAgent.One", out var isNew);
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, "PcAgent.Show");

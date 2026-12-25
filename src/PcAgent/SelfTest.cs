@@ -26,14 +26,15 @@ public static class SelfTest
 
     static readonly FakeAsk Ask = new();
     static readonly List<Process> Started = [];
-    static string _out = ""; static int _failed; static int _no;
+    static string _out = "", _group = ""; static int _failed; static int _no;
 
     static void Line(string s) => File.AppendAllText(Path.Combine(_out, "results.txt"), s + "\n");
     static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
     static void Same(string want, string got) { if (want != got) throw new Exception($"wanted: {want}\n      got:    {got}"); }
 
-    static async Task Test(string name, Func<Task> body)
+    static async Task Test(string group, string name, Func<Task> body)
     {
+        if (_group != "" && _group != group) return;
         lock (Ask.Said) Ask.Said.Clear();
         Ask.Pick = (_, _, _) => 0;
         var t = Stopwatch.StartNew();
@@ -109,8 +110,10 @@ public static class SelfTest
 
     static string Read(string log) => string.Join(",", File.ReadAllLines(log).Where(l => l != ""));
 
-    public static async Task<int> Run(string folder)
+    /// <summary>Runs one group of tests, or all of them, so GitHub can run the groups at the same time.</summary>
+    public static async Task<int> Run(string folder, string group = "")
     {
+        _group = group;
         _out = Path.GetFullPath(folder); Directory.CreateDirectory(_out);
         Store.Dir = Path.Combine(_out, "data"); Store.Load();
         Hub.Setup(Ask);
@@ -118,10 +121,10 @@ public static class SelfTest
         Store.S.StepDelayMs = 120;
         Line($"screen {Native.GetSystemMetrics(0)}x{Native.GetSystemMetrics(1)}");
 
-        await Test("simple instructions are understood", () => { Words(); return Task.CompletedTask; });
-        await Test("lists from Excel are read", () => { Tables(); return Task.CompletedTask; });
+        await Test("basics", "simple instructions are understood", () => { Words(); return Task.CompletedTask; });
+        await Test("basics", "lists from Excel are read", () => { Tables(); return Task.CompletedTask; });
 
-        await Test("show a form once, then do the rest of the list", async () =>
+        await Test("learn", "show a form once, then do the rest of the list", async () =>
         {
             var log = await Open("form", "Order form");
             var steps = await Lesson(async () =>
@@ -140,7 +143,7 @@ public static class SelfTest
             Is(r.Done == 4, "all four should be marked done");
         });
 
-        await Test("show a list once, then approve all the others", async () =>
+        await Test("learn", "show a list once, then approve all the others", async () =>
         {
             var log = await Open("list", "Task list");
             var steps = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
@@ -151,7 +154,7 @@ public static class SelfTest
             Is(Ask.Said.Any(s => s.Contains("5 done") && s.Contains("no more items")), "it should say 5 done and no more items");
         });
 
-        await Test("show twice when finished rows disappear", async () =>
+        await Test("learn", "show twice when finished rows disappear", async () =>
         {
             var log = await Open("vanish", "Task list");
             var one = await Lesson(() => UserClick("Task list", "Approve", ControlType.Button));
@@ -162,7 +165,7 @@ public static class SelfTest
             Same("Invoice 1,Invoice 2,Invoice 3,Invoice 4,Invoice 5,Invoice 6", Read(log));
         });
 
-        await Test("showing twice finds what changes and what stays", async () =>
+        await Test("learn", "showing twice finds what changes and what stays", async () =>
         {
             var log = await Open("form", "Order form");
             async Task Job(string name) { await UserClick("Order form", "Full name", ControlType.Edit); await UserTypes(name); await UserClick("Order form", "Amount", ControlType.Edit); await UserTypes("99"); await UserClick("Order form", "Save entry", ControlType.Button); }
@@ -173,7 +176,7 @@ public static class SelfTest
             Same("First|99,Second|99,Third|99", Read(log));
         });
 
-        await Test("passwords are never saved", async () =>
+        await Test("basics", "passwords are never saved", async () =>
         {
             await Open("form", "Order form");
             var steps = await Lesson(async () => { await UserClick("Order form", "PIN", ControlType.Edit); await UserTypes("hunter77"); await UserClick("Order form", "Save entry", ControlType.Button); });
@@ -181,7 +184,7 @@ public static class SelfTest
             Is(steps.Any(s => s.Kind == StepKind.AskMe), "it should ask the user to type the password");
         });
 
-        await Test("a missing button stops and asks", async () =>
+        await Test("basics", "a missing button stops and asks", async () =>
         {
             var log = await Open("form", "Order form");
             Store.S.FindTimeoutSec = 2;
@@ -192,7 +195,7 @@ public static class SelfTest
             Is(Ask.Said.Count(s => s.Contains("I'm stuck")) == 2, "it should ask twice"); Same("", Read(log));
         });
 
-        await Test("stop works in the middle", async () =>
+        await Test("basics", "stop works in the middle", async () =>
         {
             var log = await Open("form", "Order form");
             var r = new Routine { Name = "Long", Times = 200, CheckFirst = false, Steps = [new Step { Kind = StepKind.Click, Target = new Target { Process = "PcAgent", WindowTitle = "Order form", Type = "Button", Name = "Save entry" } }] };
@@ -202,7 +205,7 @@ public static class SelfTest
             var n = File.ReadAllLines(log).Length; await Task.Delay(1200); Is(n > 1 && n < 200 && File.ReadAllLines(log).Length == n, $"it went on after stop ({n})");
         });
 
-        await Test("Teams stand-in: send, notice the reply", async () =>
+        await Test("teams", "Teams stand-in: send, notice the reply", async () =>
         {
             TeamsBot.ProcessName = "PcAgent";
             var log = await Open("teams", "Microsoft Teams");
@@ -217,7 +220,7 @@ public static class SelfTest
             Is(got is { From: "Asha Rao", Text: "Sure, see you at 5" }, $"the reply was not noticed ({got})");
         });
 
-        await Test("Teams stand-in: same names, search, drafts, and saying no", async () =>
+        await Test("teams", "Teams stand-in: same names, search, drafts, and saying no", async () =>
         {
             var log = await Open("teams", "Microsoft Teams");
             Store.Data.Contacts.Clear();
@@ -234,11 +237,11 @@ public static class SelfTest
         });
         TeamsBot.ProcessName = "ms-teams";
 
-        await Test("AI instructions: uses the tools, asks before Delete, keeps to the rules", Ai);
-        await Test("Chrome: show a web form once, then do the rest", () => Chrome(false));
-        await Test("Chrome: show twice with a drop-down that changes", () => Chrome(true));
+        await Test("ai", "AI instructions: uses the tools, asks before Delete, keeps to the rules", Ai);
+        await Test("chrome", "Chrome: show a web form once, then do the rest", () => Chrome(false));
+        await Test("chrome", "Chrome: show twice with a drop-down that changes", () => Chrome(true));
 
-        await Test("open an app, remember its place, open it again", async () =>
+        await Test("ai", "open an app, remember its place, open it again", async () =>
         {
             Launcher.Open("notepad");
             var h = await Window("Notepad");
@@ -252,7 +255,7 @@ public static class SelfTest
             foreach (var p in Process.GetProcessesByName(item.Process)) p.Kill();
         });
 
-        await Test("tidy a folder and undo it", () =>
+        await Test("basics", "tidy a folder and undo it", () =>
         {
             var d = Path.Combine(_out, "tidy"); Directory.CreateDirectory(d);
             foreach (var f in new[] { "a.jpg", "b.pdf", "c.zip", "keep.xyz" }) { File.WriteAllText(Path.Combine(d, f), "x"); File.SetLastWriteTime(Path.Combine(d, f), DateTime.Now.AddDays(-1)); }
@@ -262,10 +265,13 @@ public static class SelfTest
             return Task.CompletedTask;
         });
 
+        if (_group is "" or "pages")
+        {
         try { var (access, notes) = await Toasts.Read(); Line($"NOTE  Windows notifications: {access}, {notes.Count} showing"); } catch (Exception e) { Line("NOTE  Windows notifications cannot be read here: " + e.Message); }
         try { Line("NOTE  voices: " + string.Join(", ", Voice.Names())); } catch (Exception e) { Line("NOTE  no voices here: " + e.Message); }
 
         try { await Pictures(); Line("PASS  pictures of every page"); } catch (Exception e) { _failed++; Line("FAIL  pictures: " + e); }
+        }
         Line(_failed == 0 ? "ALL PASSED" : $"{_failed} FAILED");
         return _failed;
     }

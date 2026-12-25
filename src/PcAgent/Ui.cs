@@ -57,7 +57,7 @@ public static partial class Ui
     public static List<Item> Scan(AutomationElement root, params ControlType[] types) => Try(() =>
     {
         var p = Uia.PropertyLibrary;
-        var cr = new CacheRequest { TreeScope = TreeScope.Element };
+        var cr = new CacheRequest { TreeScope = TreeScope.Element, AutomationElementMode = AutomationElementMode.Full }; // Full: the control can still be clicked later
         cr.Add(p.Element.ControlType); cr.Add(p.Element.AutomationId); cr.Add(p.Element.Name); cr.Add(p.Element.ClassName);
         cr.Add(p.Element.IsOffscreen); cr.Add(p.Element.IsEnabled); cr.Add(p.Element.IsPassword); cr.Add(p.Element.RuntimeId); cr.Add(p.Value.Value);
         using (cr.Activate())
