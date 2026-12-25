@@ -209,7 +209,11 @@ public static partial class Ui
             {
                 var m = All(root, type, "", t.Name);
                 if (m.Count > 0) return m[Math.Min(t.Index, m.Count - 1)];
-                // Names often carry a changing tail such as "Inbox (4)"; accept only a single clear match.
+                // "Ravi Kumar" may be shown as "Ravi Kumar, Sales"; accept it only when exactly one thing fits.
+                var near = Scan(root, type).Where(e => e.Name.Contains(t.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+                if (near.Count == 1) return near[0].El;
+                if (near.Count > 1) continue;
+                // Names often carry a changing tail such as "Inbox (4)".
                 var stem = Regex.Replace(t.Name, @"[\d(].*$", "").Trim();
                 if (stem.Length >= 4)
                 {

@@ -9,7 +9,15 @@ namespace PcAgent;
 public enum StepKind { OpenApp, OpenUrl, Click, DoubleClick, RightClick, Type, Key, Wait, WaitFor, Notify, Speak, AskMe, TeamsMessage, RunRoutine, AskAi }
 
 /// <summary>What a click does on the 2nd, 3rd... repeat.</summary>
-public enum Follow { Same, Next }
+public enum Follow
+{
+    /// <summary>The very same button or field.</summary>
+    Same,
+    /// <summary>The next one down the list.</summary>
+    Next,
+    /// <summary>The same position, for lists where finished items disappear.</summary>
+    SamePlace
+}
 
 /// <summary>How to find one control again. Names are used first, position only when a control has no name.</summary>
 public class Target
@@ -35,7 +43,7 @@ public class Target
     public double RelX { get; set; }
     public double RelY { get; set; }
 
-    [JsonIgnore] public bool CanFollow => RowType != "" || Ui.IsCell(Name);
+    [JsonIgnore] public bool CanFollow => RowType != "" || Ui.IsCell(Name) || Ui.IsCell(AutomationId);
     public Target Copy() => (Target)MemberwiseClone();
     public override string ToString() =>
         (ByPosition ? $"a spot in {Process}" : Name != "" ? $"\"{Trim(Name)}\"" : AutomationId != "" ? AutomationId : Type) +
@@ -105,6 +113,8 @@ public class Contact
 {
     public string Name { get; set; } = "";
     public string Email { get; set; } = "";
+    /// <summary>The name Teams shows, when it differs from the name used here.</summary>
+    public string TeamsName { get; set; } = "";
     public bool Trusted { get; set; }
     public bool Watch { get; set; } = true;
 }
@@ -137,6 +147,12 @@ public class Settings
     public bool OpenThingsAtStart { get; set; } = true;
     public bool WatchTeams { get; set; } = true;
     public bool ReadAloud { get; set; }
+    public bool WatchEveryone { get; set; }
+    public string WatchApps { get; set; } = "Microsoft Teams";
+    public bool PauseWhenTouched { get; set; } = true;
+    public bool ShowBar { get; set; } = true;
+    public string Browser { get; set; } = "Chrome";
+    public string TidyFolder { get; set; } = "";
     public bool Popups { get; set; } = true;
     public bool Schedules { get; set; } = true;
     public bool UseAi { get; set; } = true;

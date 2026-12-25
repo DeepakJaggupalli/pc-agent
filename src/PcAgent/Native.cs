@@ -16,7 +16,9 @@ public static class Native
     [StructLayout(LayoutKind.Sequential)] public struct WINDOWPLACEMENT { public int length, flags, showCmd; public POINT min, max; public RECT normal; }
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] i, int size);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern nint GetWindow(nint h, uint cmd);
+    [DllImport("user32.dll")] static extern int GetWindowLong(nint h, int i);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint h);
@@ -99,9 +101,35 @@ public static class Native
         return GetForegroundWindow() == h;
     }
 
+    /// <summary>Where we last put the pointer ourselves.</summary>
+    public static (int x, int y) LastSet { get; private set; }
+    public static void MoveTo(int x, int y) { LastSet = (x, y); SetCursorPos(x, y); }
+
+    /// <summary>A normal program window: not a tooltip, menu or helper window.</summary>
+    public static bool IsAppWindow(nint h) => GetWindow(h, 4) == 0 && (GetWindowLong(h, -20) & 0x80) == 0;
+
+    public static (int x, int y, int w, int h, bool max) Place(nint h)
+    {
+        var p = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        GetWindowPlacement(h, ref p);
+        GetWindowRect(h, out var r);
+        if (p.showCmd != 1) r = p.normal;
+        return (r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, p.showCmd == 3);
+    }
+
+    public static void PutAt(nint h, int x, int y, int w, int height, bool max)
+    {
+        if (w < 80 || height < 60) return;
+        int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+        ShowWindow(h, 9);
+        // Skip places that no longer exist, for example when a second screen was unplugged.
+        if (x + w > vx + 50 && x < vx + vw - 50 && y > vy - 30 && y < vy + vh - 50) SetWindowPos(h, 0, x, y, w, height, 0x14);
+        if (max) ShowWindow(h, 3);
+    }
+
     public static void Click(int x, int y, bool right = false, int count = 1)
     {
-        SetCursorPos(x, y); Thread.Sleep(40);
+        MoveTo(x, y); Thread.Sleep(40);
         for (int i = 0; i < count; i++)
         {
             Mouse(right ? 0x8u : 0x2u); Thread.Sleep(30); Mouse(right ? 0x10u : 0x4u);
